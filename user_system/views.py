@@ -135,12 +135,7 @@ def logout(request):
     }
     """
     try:
-        user = request.user
         refresh_token = request.data.get("refresh_token")
-        
-        # 设置用户is_active为False
-        user.is_active = False
-        user.save()
         
         if refresh_token:
             try:

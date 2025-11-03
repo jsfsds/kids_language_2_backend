@@ -106,8 +106,8 @@ Authorization: Bearer <access_token>
 **说明：**
 - `access_token` 用于API认证，**有效期1小时**
 - `refresh_token` 用于刷新access_token，有效期7天
-- 登出时会设置用户的 `is_active=false`，并尝试将refresh_token加入黑名单
-- 登出后用户将无法使用token访问API，需要重新登录
+- 登出时会尝试将refresh_token加入黑名单，使token失效
+- 登出后旧的token将无法使用，但用户可以重新登录获取新token
 
 ---
 
