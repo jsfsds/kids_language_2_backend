@@ -16,3 +16,7 @@ MQTT_BROKER_USERNAME=
 MQTT_BROKER_PASSWORD=
 MQTT_KEEPALIVE=60
 MQTT_CLIENT_ID_PREFIX=kids_language_server
+
+# ==================== SILICONFLOW大模型连接配置 ====================
+SILICONFLOW_API_KEY=your_api_key
+SILICONFLOW_API_BASE=https://api.siliconflow.cn/v1
