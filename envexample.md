@@ -8,3 +8,11 @@ DB_PORT=...
 
 # ==================== CORS 配置 ====================
 CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000
+
+# ==================== MQTT 配置 ====================
+MQTT_BROKER_HOST=localhost
+MQTT_BROKER_PORT=1883
+MQTT_BROKER_USERNAME=
+MQTT_BROKER_PASSWORD=
+MQTT_KEEPALIVE=60
+MQTT_CLIENT_ID_PREFIX=kids_language_server

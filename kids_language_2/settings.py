@@ -252,3 +252,13 @@ LOGGING = {
         "level": "INFO",
     },
 }
+
+
+# ==================== MQTT 配置 ====================
+
+MQTT_BROKER_HOST = os.getenv("MQTT_BROKER_HOST", "localhost")
+MQTT_BROKER_PORT = int(os.getenv("MQTT_BROKER_PORT", "1883"))
+MQTT_BROKER_USERNAME = os.getenv("MQTT_BROKER_USERNAME", "")
+MQTT_BROKER_PASSWORD = os.getenv("MQTT_BROKER_PASSWORD", "")
+MQTT_KEEPALIVE = int(os.getenv("MQTT_KEEPALIVE", "60"))
+MQTT_CLIENT_ID_PREFIX = os.getenv("MQTT_CLIENT_ID_PREFIX", "kids_language_server")
