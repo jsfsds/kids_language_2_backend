@@ -147,6 +147,12 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
+# ==================== 认证配置 ====================
+
+# 指定自定义 User 模型
+AUTH_USER_MODEL = "user_system.User"
+
+
 # ==================== Django REST Framework 配置 ====================
 
 REST_FRAMEWORK = {
