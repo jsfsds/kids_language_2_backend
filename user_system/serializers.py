@@ -61,5 +61,13 @@ class DictionarySerializer(serializers.ModelSerializer):
     """词典序列化器"""
     class Meta:
         model = Dictionary
-        fields = ['dict_name', 'dict_num', 'cover_url', 'description', 'level']
+        fields = ['id', 'dict_name', 'dict_num', 'cover_url', 'description', 'level']
+
+
+class DictWordDetailSerializer(serializers.Serializer):
+    """字典单词详情序列化器"""
+    word = serializers.CharField(source='word.words')
+    part_of_speech = serializers.CharField(source='meaning.part_of_speech')
+    chinese_translation = serializers.CharField(source='meaning.chinese_translation')
+    sort_order = serializers.IntegerField()
 

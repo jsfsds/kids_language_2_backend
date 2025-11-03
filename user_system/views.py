@@ -11,9 +11,10 @@ from .serializers import (
     UserRegisterSerializer, 
     UserLoginSerializer, 
     DeviceBindSerializer,
-    DictionarySerializer
+    DictionarySerializer,
+    DictWordDetailSerializer
 )
-from .models import User, Dictionary
+from .models import User, Dictionary, DictWordMeaning
 
 
 @api_view(['POST'])
@@ -238,5 +239,52 @@ def get_dictionaries(request):
     """
     dictionaries = Dictionary.objects.all()
     serializer = DictionarySerializer(dictionaries, many=True)
+    
+    return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_dictionary_words(request, dict_id):
+    """
+    获取指定字典的所有单词详情
+    
+    需要 Bearer Token 认证
+    
+    路径参数:
+    - dict_id: 字典ID
+    
+    响应示例:
+    [
+        {
+            "word": "apple",
+            "part_of_speech": "n.",
+            "chinese_translation": "苹果",
+            "sort_order": 1
+        },
+        {
+            "word": "apple",
+            "part_of_speech": "v.",
+            "chinese_translation": "指控",
+            "sort_order": 2
+        },
+        ...
+    ]
+    """
+    try:
+        # 验证字典是否存在
+        dictionary = Dictionary.objects.get(id=dict_id)
+    except Dictionary.DoesNotExist:
+        return Response({
+            "error": "字典不存在"
+        }, status=status.HTTP_404_NOT_FOUND)
+    
+    # 查询该字典的所有关键单词释义（is_key_meaning=True）
+    dict_word_meanings = DictWordMeaning.objects.filter(
+        dictionary_id=dict_id,
+        is_key_meaning=True
+    ).select_related('word', 'meaning').order_by('sort_order')
+    
+    serializer = DictWordDetailSerializer(dict_word_meanings, many=True)
     
     return Response(serializer.data, status=status.HTTP_200_OK)

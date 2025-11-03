@@ -200,6 +200,7 @@ Authorization: Bearer <access_token>
 ```json
 [
     {
+        "id": 1,
         "dict_name": "string",
         "dict_num": 0,
         "cover_url": "string",
@@ -207,6 +208,7 @@ Authorization: Bearer <access_token>
         "level": "string"
     },
     {
+        "id": 2,
         "dict_name": "string",
         "dict_num": 0,
         "cover_url": "string",
@@ -222,8 +224,58 @@ Authorization: Bearer <access_token>
 
 **说明：**
 - 返回所有可用的字典列表
+- 每个字典包含 `id` 字段，可用于后续查询字典详情
 - 字典按创建时间排序（可后续优化）
-- 所有字段都可能为null（除了dict_name和dict_num有默认值）
+- 所有字段都可能为null（除了id、dict_name和dict_num有默认值）
+
+---
+
+### 7. 获取字典单词详情
+
+**接口地址：** `GET /api/user/dictionaries/{dict_id}/words/`
+
+**请求头：**
+```
+Authorization: Bearer <access_token>
+```
+
+**路径参数：**
+- `dict_id`: 字典ID（整数）
+
+**响应示例：**
+```json
+[
+    {
+        "word": "apple",
+        "part_of_speech": "n.",
+        "chinese_translation": "苹果",
+        "sort_order": 1
+    },
+    {
+        "word": "apple",
+        "part_of_speech": "v.",
+        "chinese_translation": "指控",
+        "sort_order": 2
+    },
+    {
+        "word": "book",
+        "part_of_speech": "n.",
+        "chinese_translation": "书",
+        "sort_order": 3
+    }
+]
+```
+
+**错误响应：**
+- `401 Unauthorized`: 未提供认证token
+- `404 Not Found`: 字典不存在
+- `200 OK`: 获取成功
+
+**说明：**
+- 返回指定字典的所有关键单词释义（`is_key_meaning=True`）
+- 同一个单词可能有多种用法（不同词性和翻译），会分别返回
+- 结果按 `sort_order` 排序
+- 每个单词项包含：英文单词、词性、中文翻译、排序顺序
 
 ---
 

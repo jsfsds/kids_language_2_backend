@@ -18,6 +18,7 @@ urlpatterns = [
     
     # 字典相关
     path("dictionaries/", views.get_dictionaries, name="get_dictionaries"),
+    path("dictionaries/<int:dict_id>/words/", views.get_dictionary_words, name="get_dictionary_words"),
     
     # 其他路由
     path("", include(router.urls)),
