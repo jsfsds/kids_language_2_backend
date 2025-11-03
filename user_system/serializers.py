@@ -1,0 +1,58 @@
+"""
+user_system 应用的序列化器
+"""
+from rest_framework import serializers
+from django.contrib.auth.password_validation import validate_password
+from .models import User
+
+
+class UserRegisterSerializer(serializers.ModelSerializer):
+    """用户注册序列化器"""
+    password = serializers.CharField(
+        write_only=True,
+        required=True,
+        validators=[validate_password],
+        style={'input_type': 'password'}
+    )
+    password_confirmed = serializers.CharField(
+        write_only=True,
+        required=True,
+        style={'input_type': 'password'}
+    )
+    
+    class Meta:
+        model = User
+        fields = ['username', 'password', 'password_confirmed']
+    
+    def validate(self, attrs):
+        """验证密码确认"""
+        if attrs['password'] != attrs['password_confirmed']:
+            raise serializers.ValidationError({
+                "password_confirmed": "两次输入的密码不一致"
+            })
+        return attrs
+    
+    def create(self, validated_data):
+        """创建用户"""
+        validated_data.pop('password_confirmed')
+        user = User.objects.create_user(
+            username=validated_data['username'],
+            password=validated_data['password']
+        )
+        return user
+
+
+class UserLoginSerializer(serializers.Serializer):
+    """用户登录序列化器"""
+    username = serializers.CharField(required=True)
+    password = serializers.CharField(
+        required=True,
+        write_only=True,
+        style={'input_type': 'password'}
+    )
+
+
+class DeviceBindSerializer(serializers.Serializer):
+    """设备绑定序列化器"""
+    device_id = serializers.CharField(max_length=100, required=True)
+

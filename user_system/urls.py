@@ -3,11 +3,19 @@ user_system 应用的 URL 配置
 """
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-
-# 这里将添加 viewsets 和视图
+from . import views
 
 router = DefaultRouter()
 
 urlpatterns = [
+    # 认证相关
+    path("auth/register/", views.register, name="register"),
+    path("auth/login/", views.login, name="login"),
+    path("auth/logout/", views.logout, name="logout"),
+    
+    # 用户相关
+    path("device/bind/", views.bind_device, name="bind_device"),
+    
+    # 其他路由
     path("", include(router.urls)),
 ]
