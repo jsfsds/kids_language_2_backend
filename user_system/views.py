@@ -14,7 +14,8 @@ from .serializers import (
     DictionarySerializer,
     DictWordDetailSerializer,
     StudyPlanSelectSerializer,
-    StudyPlanDeleteSerializer
+    StudyPlanDeleteSerializer,
+    StudyPlanProgressSerializer
 )
 from .models import User, Dictionary, DictWordMeaning, UserStudyPlan, UserOngoingPlan
 
@@ -458,4 +459,117 @@ def delete_study_plan(request):
     
     return Response({
         "message": "学习计划已删除"
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_study_plan_progress(request):
+    """
+    查看学习计划进度
+    
+    需要 Bearer Token 认证
+    
+    查询参数:
+    - plan_id: 学习计划ID（必需）
+    
+    响应示例:
+    {
+        "plan": {
+            "id": 1,
+            "dict_id": 1,
+            "dict_name": "基础英语词汇",
+            "learned_percentage": "25.50"
+        },
+        "words": [
+            {
+                "word": "orange",
+                "meanings": [
+                    {
+                        "part_of_speech": "noun",
+                        "chinese_translation": "橙子",
+                        "is_learned": true,
+                        "is_reviewed": false
+                    },
+                    {
+                        "part_of_speech": "adjective",
+                        "chinese_translation": "橙色的",
+                        "is_learned": false,
+                        "is_reviewed": false
+                    }
+                ]
+            },
+            {
+                "word": "book",
+                "meanings": [
+                    {
+                        "part_of_speech": "n.",
+                        "chinese_translation": "书",
+                        "is_learned": true,
+                        "is_reviewed": true
+                    }
+                ]
+            }
+        ]
+    }
+    """
+    plan_id = request.query_params.get('plan_id')
+    
+    if not plan_id:
+        return Response({
+            "error": "plan_id参数必需"
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    try:
+        plan_id = int(plan_id)
+    except ValueError:
+        return Response({
+            "error": "plan_id必须是整数"
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    user = request.user
+    
+    # 验证学习计划是否存在且属于当前用户
+    try:
+        study_plan = UserStudyPlan.objects.select_related('dictionary').get(id=plan_id, user=user)
+    except UserStudyPlan.DoesNotExist:
+        return Response({
+            "error": "学习计划不存在或无权访问"
+        }, status=status.HTTP_404_NOT_FOUND)
+    
+    # 查询该计划的所有单词记录
+    ongoing_plans = UserOngoingPlan.objects.filter(plan_id=plan_id).order_by('words', 'part_of_speech')
+    
+    # 按word分组，合并同一单词的不同含义
+    words_dict = {}
+    for op in ongoing_plans:
+        word_text = op.words
+        
+        if word_text not in words_dict:
+            words_dict[word_text] = {
+                'word': word_text,
+                'meanings': []
+            }
+        
+        words_dict[word_text]['meanings'].append({
+            'part_of_speech': op.part_of_speech,
+            'chinese_translation': op.chinese_translation,
+            'is_learned': op.is_learned,
+            'is_reviewed': op.is_reviewed
+        })
+    
+    # 转换为列表格式
+    words_list = list(words_dict.values())
+    
+    # 使用序列化器验证数据格式
+    words_serializer = StudyPlanProgressSerializer(words_list, many=True)
+    
+    return Response({
+        "plan": {
+            "id": study_plan.id,
+            "dict_id": study_plan.dictionary.id,
+            "dict_name": study_plan.dictionary.dict_name,
+            "learned_percentage": str(study_plan.learned_percentage)
+        },
+        "words": words_serializer.data
     }, status=status.HTTP_200_OK)

@@ -377,3 +377,73 @@ Authorization: Bearer <access_token>
 
 ---
 
+### 10. 查看学习计划进度
+
+**接口地址：** `GET /api/user/study-plan/progress/?plan_id={plan_id}`
+
+**请求头：**
+```
+Authorization: Bearer <access_token>
+```
+
+**查询参数：**
+- `plan_id`: 学习计划ID（整数，必需）
+
+**响应示例：**
+```json
+{
+    "plan": {
+        "id": 1,
+        "dict_id": 1,
+        "dict_name": "基础英语词汇",
+        "learned_percentage": "25.50"
+    },
+    "words": [
+        {
+            "word": "orange",
+            "meanings": [
+                {
+                    "part_of_speech": "noun",
+                    "chinese_translation": "橙子",
+                    "is_learned": true,
+                    "is_reviewed": false
+                },
+                {
+                    "part_of_speech": "adjective",
+                    "chinese_translation": "橙色的",
+                    "is_learned": false,
+                    "is_reviewed": false
+                }
+            ]
+        },
+        {
+            "word": "book",
+            "meanings": [
+                {
+                    "part_of_speech": "n.",
+                    "chinese_translation": "书",
+                    "is_learned": true,
+                    "is_reviewed": true
+                }
+            ]
+        }
+    ]
+}
+```
+
+**错误响应：**
+- `400 Bad Request`: plan_id参数缺失或格式错误
+- `401 Unauthorized`: 未提供认证token
+- `404 Not Found`: 学习计划不存在或无权访问
+- `200 OK`: 获取成功
+
+**说明：**
+- 返回指定学习计划的进度信息
+- `plan` 对象包含学习计划的基本信息和学习进度百分比
+- `words` 数组包含该计划的所有单词及其学习状态
+- 同一个单词的不同用法（不同词性和翻译）会合并到同一个对象的 `meanings` 数组中
+- 每个含义包含：词性、中文翻译、是否已学习、是否已复习
+- 单词按字母顺序排序，同一单词的不同含义按词性排序
+
+---
+

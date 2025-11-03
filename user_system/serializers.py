@@ -86,3 +86,17 @@ class StudyPlanDeleteSerializer(serializers.Serializer):
     """删除学习计划序列化器"""
     plan_id = serializers.IntegerField(required=True)
 
+
+class OngoingPlanMeaningSerializer(serializers.Serializer):
+    """学习计划单词释义序列化器"""
+    part_of_speech = serializers.CharField()
+    chinese_translation = serializers.CharField()
+    is_learned = serializers.BooleanField()
+    is_reviewed = serializers.BooleanField()
+
+
+class StudyPlanProgressSerializer(serializers.Serializer):
+    """学习计划进度序列化器"""
+    word = serializers.CharField()
+    meanings = OngoingPlanMeaningSerializer(many=True)
+

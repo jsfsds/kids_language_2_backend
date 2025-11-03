@@ -23,6 +23,7 @@ urlpatterns = [
     # 学习计划相关
     path("study-plan/select/", views.select_study_plan, name="select_study_plan"),
     path("study-plan/delete/", views.delete_study_plan, name="delete_study_plan"),
+    path("study-plan/progress/", views.get_study_plan_progress, name="get_study_plan_progress"),
     
     # 其他路由
     path("", include(router.urls)),
