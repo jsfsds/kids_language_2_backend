@@ -1,0 +1,36 @@
+# Django 核心
+Django
+djangorestframework==3.15.2
+django-cors-headers==4.6.0
+
+# PostgreSQL
+psycopg2-binary==2.9.10
+
+# LangChain v1.0 生态
+langchain==1.0.2
+langchain-core==1.0.1
+langchain-community
+langchain-openai==1.0.1
+langgraph
+langgraph-checkpoint-postgres
+langsmith
+
+# 环境变量管理
+python-dotenv==1.0.1
+
+# 认证
+djangorestframework-simplejwt==5.4.0
+
+# 工具
+pydantic==2.10.3
+pydantic-settings==2.10.1
+
+# SSE 支持
+django-eventstream
+
+# 开发工具
+black==24.10.0
+flake8==7.1.1
+
+# MQTT物联网开发
+paho-mqtt==2.1.0
