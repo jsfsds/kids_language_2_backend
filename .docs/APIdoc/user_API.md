@@ -185,3 +185,45 @@ Authorization: Bearer <access_token>
 
 ---
 
+## 字典相关 API
+
+### 6. 获取所有字典列表
+
+**接口地址：** `GET /api/user/dictionaries/`
+
+**请求头：**
+```
+Authorization: Bearer <access_token>
+```
+
+**响应示例：**
+```json
+[
+    {
+        "dict_name": "string",
+        "dict_num": 0,
+        "cover_url": "string",
+        "description": "string",
+        "level": "string"
+    },
+    {
+        "dict_name": "string",
+        "dict_num": 0,
+        "cover_url": "string",
+        "description": "string",
+        "level": "string"
+    }
+]
+```
+
+**错误响应：**
+- `401 Unauthorized`: 未提供认证token
+- `200 OK`: 获取成功
+
+**说明：**
+- 返回所有可用的字典列表
+- 字典按创建时间排序（可后续优化）
+- 所有字段都可能为null（除了dict_name和dict_num有默认值）
+
+---
+

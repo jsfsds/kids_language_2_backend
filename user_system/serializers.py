@@ -3,7 +3,7 @@ user_system 应用的序列化器
 """
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
-from .models import User
+from .models import User, Dictionary
 
 
 class UserRegisterSerializer(serializers.ModelSerializer):
@@ -55,4 +55,11 @@ class UserLoginSerializer(serializers.Serializer):
 class DeviceBindSerializer(serializers.Serializer):
     """设备绑定序列化器"""
     device_id = serializers.CharField(max_length=100, required=True)
+
+
+class DictionarySerializer(serializers.ModelSerializer):
+    """词典序列化器"""
+    class Meta:
+        model = Dictionary
+        fields = ['dict_name', 'dict_num', 'cover_url', 'description', 'level']
 

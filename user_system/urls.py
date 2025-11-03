@@ -16,6 +16,9 @@ urlpatterns = [
     # 用户相关
     path("device/bind/", views.bind_device, name="bind_device"),
     
+    # 字典相关
+    path("dictionaries/", views.get_dictionaries, name="get_dictionaries"),
+    
     # 其他路由
     path("", include(router.urls)),
 ]

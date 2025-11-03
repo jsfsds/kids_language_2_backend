@@ -7,8 +7,13 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
-from .serializers import UserRegisterSerializer, UserLoginSerializer, DeviceBindSerializer
-from .models import User
+from .serializers import (
+    UserRegisterSerializer, 
+    UserLoginSerializer, 
+    DeviceBindSerializer,
+    DictionarySerializer
+)
+from .models import User, Dictionary
 
 
 @api_view(['POST'])
@@ -209,3 +214,29 @@ def bind_device(request):
         }, status=status.HTTP_200_OK)
     
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_dictionaries(request):
+    """
+    获取所有字典列表
+    
+    需要 Bearer Token 认证
+    
+    响应示例:
+    [
+        {
+            "dict_name": "string",
+            "dict_num": 0,
+            "cover_url": "string",
+            "description": "string",
+            "level": "string"
+        },
+        ...
+    ]
+    """
+    dictionaries = Dictionary.objects.all()
+    serializer = DictionarySerializer(dictionaries, many=True)
+    
+    return Response(serializer.data, status=status.HTTP_200_OK)
