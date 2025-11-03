@@ -64,10 +64,25 @@ class DictionarySerializer(serializers.ModelSerializer):
         fields = ['id', 'dict_name', 'dict_num', 'cover_url', 'description', 'level']
 
 
-class DictWordDetailSerializer(serializers.Serializer):
-    """字典单词详情序列化器"""
-    word = serializers.CharField(source='word.words')
-    part_of_speech = serializers.CharField(source='meaning.part_of_speech')
-    chinese_translation = serializers.CharField(source='meaning.chinese_translation')
+class WordMeaningSerializer(serializers.Serializer):
+    """单词释义序列化器"""
+    part_of_speech = serializers.CharField()
+    chinese_translation = serializers.CharField()
     sort_order = serializers.IntegerField()
+
+
+class DictWordDetailSerializer(serializers.Serializer):
+    """字典单词详情序列化器（合并同一单词的不同含义）"""
+    word = serializers.CharField()
+    meanings = WordMeaningSerializer(many=True)
+
+
+class StudyPlanSelectSerializer(serializers.Serializer):
+    """选择学习计划序列化器"""
+    dict_id = serializers.IntegerField(required=True)
+
+
+class StudyPlanDeleteSerializer(serializers.Serializer):
+    """删除学习计划序列化器"""
+    plan_id = serializers.IntegerField(required=True)
 

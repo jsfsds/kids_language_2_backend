@@ -20,6 +20,10 @@ urlpatterns = [
     path("dictionaries/", views.get_dictionaries, name="get_dictionaries"),
     path("dictionaries/<int:dict_id>/words/", views.get_dictionary_words, name="get_dictionary_words"),
     
+    # 学习计划相关
+    path("study-plan/select/", views.select_study_plan, name="select_study_plan"),
+    path("study-plan/delete/", views.delete_study_plan, name="delete_study_plan"),
+    
     # 其他路由
     path("", include(router.urls)),
 ]

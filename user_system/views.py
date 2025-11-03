@@ -12,9 +12,11 @@ from .serializers import (
     UserLoginSerializer, 
     DeviceBindSerializer,
     DictionarySerializer,
-    DictWordDetailSerializer
+    DictWordDetailSerializer,
+    StudyPlanSelectSerializer,
+    StudyPlanDeleteSerializer
 )
-from .models import User, Dictionary, DictWordMeaning
+from .models import User, Dictionary, DictWordMeaning, UserStudyPlan, UserOngoingPlan
 
 
 @api_view(['POST'])
@@ -285,6 +287,175 @@ def get_dictionary_words(request, dict_id):
         is_key_meaning=True
     ).select_related('word', 'meaning').order_by('sort_order')
     
-    serializer = DictWordDetailSerializer(dict_word_meanings, many=True)
+    # 按word_id分组，合并同一单词的不同含义
+    words_dict = {}
+    for dwm in dict_word_meanings:
+        word_id = dwm.word.id
+        word_text = dwm.word.words
+        
+        if word_id not in words_dict:
+            words_dict[word_id] = {
+                'word': word_text,
+                'meanings': []
+            }
+        
+        words_dict[word_id]['meanings'].append({
+            'part_of_speech': dwm.meaning.part_of_speech,
+            'chinese_translation': dwm.meaning.chinese_translation,
+            'sort_order': dwm.sort_order
+        })
+    
+    # 转换为列表格式
+    result = list(words_dict.values())
+    
+    # 使用序列化器验证数据格式
+    serializer = DictWordDetailSerializer(result, many=True)
     
     return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+@api_view(['PUT'])
+@permission_classes([IsAuthenticated])
+def select_study_plan(request):
+    """
+    选择/切换学习计划
+    
+    需要 Bearer Token 认证
+    
+    请求体:
+    {
+        "dict_id": 1
+    }
+    
+    成功响应:
+    {
+        "message": "学习计划已激活" 或 "学习计划已创建并激活",
+        "plan": {
+            "id": 1,
+            "dict_id": 1,
+            "dict_name": "string",
+            "is_activated": true,
+            "learned_percentage": "0.00"
+        }
+    }
+    """
+    serializer = StudyPlanSelectSerializer(data=request.data)
+    
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    user = request.user
+    dict_id = serializer.validated_data['dict_id']
+    
+    # 验证字典是否存在
+    try:
+        dictionary = Dictionary.objects.get(id=dict_id)
+    except Dictionary.DoesNotExist:
+        return Response({
+            "error": "字典不存在"
+        }, status=status.HTTP_404_NOT_FOUND)
+    
+    # 检查是否已有该学习计划
+    study_plan, created = UserStudyPlan.objects.get_or_create(
+        user=user,
+        dictionary=dictionary,
+        defaults={
+            'learned_percentage': 0.00,
+            'is_activated': True
+        }
+    )
+    
+    # 将该用户的其他计划设为非激活（无论是新建还是已有计划）
+    UserStudyPlan.objects.filter(user=user).exclude(id=study_plan.id).update(is_activated=False)
+    
+    if created:
+        # 新创建的计划，需要写入user_ongoing_plan
+        # 查询该字典的所有关键单词释义（is_key_meaning=True）
+        dict_word_meanings = DictWordMeaning.objects.filter(
+            dictionary_id=dict_id,
+            is_key_meaning=True
+        ).select_related('word', 'meaning')
+        
+        # 批量创建user_ongoing_plan记录
+        ongoing_plans = []
+        for dwm in dict_word_meanings:
+            ongoing_plans.append(
+                UserOngoingPlan(
+                    user=user,
+                    plan=study_plan,
+                    words=dwm.word.words,
+                    part_of_speech=dwm.meaning.part_of_speech,
+                    chinese_translation=dwm.meaning.chinese_translation,
+                    is_learned=False,
+                    is_reviewed=False,
+                    reviewed_typed=0
+                )
+            )
+        
+        # 批量插入
+        UserOngoingPlan.objects.bulk_create(ongoing_plans)
+        
+        message = "学习计划已创建并激活"
+    else:
+        # 已有计划，切换激活状态
+        # 激活当前计划
+        study_plan.is_activated = True
+        study_plan.save()
+        
+        message = "学习计划已激活"
+    
+    return Response({
+        "message": message,
+        "plan": {
+            "id": study_plan.id,
+            "dict_id": dictionary.id,
+            "dict_name": dictionary.dict_name,
+            "is_activated": study_plan.is_activated,
+            "learned_percentage": str(study_plan.learned_percentage)
+        }
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['PUT'])
+@permission_classes([IsAuthenticated])
+def delete_study_plan(request):
+    """
+    删除学习计划
+    
+    需要 Bearer Token 认证
+    
+    请求体:
+    {
+        "plan_id": 1
+    }
+    
+    成功响应:
+    {
+        "message": "学习计划已删除"
+    }
+    """
+    serializer = StudyPlanDeleteSerializer(data=request.data)
+    
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    user = request.user
+    plan_id = serializer.validated_data['plan_id']
+    
+    # 验证学习计划是否存在且属于当前用户
+    try:
+        study_plan = UserStudyPlan.objects.get(id=plan_id, user=user)
+    except UserStudyPlan.DoesNotExist:
+        return Response({
+            "error": "学习计划不存在或无权访问"
+        }, status=status.HTTP_404_NOT_FOUND)
+    
+    # 删除user_ongoing_plan中该计划的所有单词记录
+    UserOngoingPlan.objects.filter(plan_id=plan_id).delete()
+    
+    # 删除学习计划
+    study_plan.delete()
+    
+    return Response({
+        "message": "学习计划已删除"
+    }, status=status.HTTP_200_OK)

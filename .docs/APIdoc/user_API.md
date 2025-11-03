@@ -246,22 +246,29 @@ Authorization: Bearer <access_token>
 ```json
 [
     {
-        "word": "apple",
-        "part_of_speech": "n.",
-        "chinese_translation": "苹果",
-        "sort_order": 1
-    },
-    {
-        "word": "apple",
-        "part_of_speech": "v.",
-        "chinese_translation": "指控",
-        "sort_order": 2
+        "word": "orange",
+        "meanings": [
+            {
+                "part_of_speech": "noun",
+                "chinese_translation": "橙子",
+                "sort_order": 3
+            },
+            {
+                "part_of_speech": "adjective",
+                "chinese_translation": "橙色的",
+                "sort_order": 4
+            }
+        ]
     },
     {
         "word": "book",
-        "part_of_speech": "n.",
-        "chinese_translation": "书",
-        "sort_order": 3
+        "meanings": [
+            {
+                "part_of_speech": "n.",
+                "chinese_translation": "书",
+                "sort_order": 5
+            }
+        ]
     }
 ]
 ```
@@ -273,9 +280,100 @@ Authorization: Bearer <access_token>
 
 **说明：**
 - 返回指定字典的所有关键单词释义（`is_key_meaning=True`）
-- 同一个单词可能有多种用法（不同词性和翻译），会分别返回
-- 结果按 `sort_order` 排序
-- 每个单词项包含：英文单词、词性、中文翻译、排序顺序
+- 同一个单词的不同用法（不同词性和翻译）会合并到同一个对象的 `meanings` 数组中
+- 每个单词对象包含：英文单词和该单词的所有含义数组
+- 每个含义包含：词性、中文翻译、排序顺序
+
+---
+
+## 学习计划相关 API
+
+### 8. 选择/切换学习计划
+
+**接口地址：** `PUT /api/user/study-plan/select/`
+
+**请求头：**
+```
+Authorization: Bearer <access_token>
+```
+
+**请求体：**
+```json
+{
+    "dict_id": 1
+}
+```
+
+**响应示例：**
+```json
+{
+    "message": "学习计划已创建并激活",
+    "plan": {
+        "id": 1,
+        "dict_id": 1,
+        "dict_name": "基础英语词汇",
+        "is_activated": true,
+        "learned_percentage": "0.00"
+    }
+}
+```
+
+**错误响应：**
+- `400 Bad Request`: 请求参数错误
+- `401 Unauthorized`: 未提供认证token
+- `404 Not Found`: 字典不存在
+- `200 OK`: 操作成功
+
+**说明：**
+- 如果用户之前没有选择过该字典的学习计划：
+  - 创建新的学习计划记录（`learned_percentage=0.00`, `is_activated=true`）
+  - 将该字典的所有关键单词（`is_key_meaning=True`）写入 `user_ongoing_plan` 表
+  - 将该用户的其他计划设置为非激活状态（`is_activated=false`）
+  - 返回消息："学习计划已创建并激活"
+- 如果用户之前已经选择过该字典的学习计划：
+  - 将该计划设置为激活状态（`is_activated=true`）
+  - 将该用户的其他计划设置为非激活状态（`is_activated=false`）
+  - 不修改 `user_ongoing_plan` 表（保留之前的学习进度）
+  - 返回消息："学习计划已激活"
+- 一次只能有一个学习计划处于激活状态
+- 创建学习计划时，`user_ongoing_plan` 中的 `is_learned`、`is_reviewed`、`reviewed_typed` 都设置为默认值（False/0），`learned_time` 和 `reviewed_time` 保持为空
+
+---
+
+### 9. 删除学习计划
+
+**接口地址：** `PUT /api/user/study-plan/delete/`
+
+**请求头：**
+```
+Authorization: Bearer <access_token>
+```
+
+**请求体：**
+```json
+{
+    "plan_id": 1
+}
+```
+
+**响应示例：**
+```json
+{
+    "message": "学习计划已删除"
+}
+```
+
+**错误响应：**
+- `400 Bad Request`: 请求参数错误
+- `401 Unauthorized`: 未提供认证token
+- `404 Not Found`: 学习计划不存在或无权访问
+- `200 OK`: 删除成功
+
+**说明：**
+- 删除指定ID的学习计划
+- 只能删除属于当前用户的学习计划
+- 删除学习计划时，会同时删除 `user_ongoing_plan` 表中该计划的所有单词记录
+- 删除操作不可恢复，请谨慎操作
 
 ---
 
