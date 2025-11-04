@@ -2,6 +2,7 @@ from django.contrib import admin
 from .models import (
     Conversation,
     LongTermMemory,
+    AiMood,
     Message,
     PresetObjectIdentification,
     AgentSystemPrompt,
@@ -26,11 +27,23 @@ class LongTermMemoryAdmin(admin.ModelAdmin):
     readonly_fields = ['id', 'created_at']
 
 
+@admin.register(AiMood)
+class AiMoodAdmin(admin.ModelAdmin):
+    """AI心情管理"""
+    list_display = ['mood', 'description_preview']
+    search_fields = ['mood', 'description']
+    
+    def description_preview(self, obj):
+        """描述预览"""
+        return obj.description[:50] + '...' if len(obj.description) > 50 else obj.description
+    description_preview.short_description = '描述预览'
+
+
 @admin.register(Message)
 class MessageAdmin(admin.ModelAdmin):
     """消息管理"""
-    list_display = ['user', 'conversation', 'sender', 'message_preview', 'created_at']
-    list_filter = ['sender', 'created_at']
+    list_display = ['user', 'conversation', 'sender', 'message_preview', 'mood_id', 'created_at']
+    list_filter = ['sender', 'created_at', 'mood_id']
     search_fields = ['user__username', 'message', 'device_id']
     readonly_fields = ['id', 'created_at']
     

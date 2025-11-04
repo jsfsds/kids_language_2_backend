@@ -61,6 +61,21 @@ class LongTermMemory(models.Model):
         return f"{self.user.username} - {self.object_name} ({self.island_type})"
 
 
+class AiMood(models.Model):
+    """AI心情表"""
+    id = models.BigAutoField(primary_key=True)
+    mood = models.CharField(max_length=50, unique=True, db_index=True)  # 心情的英语
+    description = models.TextField()  # 中文解释
+    
+    class Meta:
+        db_table = 'ai_mood'
+        verbose_name = 'AI心情'
+        verbose_name_plural = 'AI心情'
+    
+    def __str__(self):
+        return f"{self.mood} - {self.description}"
+
+
 class Message(models.Model):
     """消息记录表"""
     SENDER_CHOICES = [
@@ -75,6 +90,7 @@ class Message(models.Model):
     sender = models.CharField(max_length=10, choices=SENDER_CHOICES, db_index=True)
     message = models.TextField()
     words_used = models.JSONField(blank=True, null=True)  # 存储为 JSON 数组
+    mood_id = models.ForeignKey(AiMood, on_delete=models.SET_NULL, null=True, blank=True, db_index=True, db_column='mood_id')
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     
     class Meta:
@@ -84,6 +100,7 @@ class Message(models.Model):
             models.Index(fields=['user']),
             models.Index(fields=['sender']),
             models.Index(fields=['created_at']),
+            models.Index(fields=['mood_id']),
         ]
         verbose_name = '消息'
         verbose_name_plural = '消息'

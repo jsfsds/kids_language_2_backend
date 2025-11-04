@@ -82,3 +82,11 @@ III. 儿童结束本次对话，发送自己的device_id,conversation_id发送�
 conversation_id, device_id, island_type, object_identification, object_name, learning_requirements，system_prompt_1, system_prompt_2, system_prompt_3, system_prompt_4，conversation_num，last_conversation_summary
 
 其中object_identification和last_conversation_summary，system_prompt_1, system_prompt_2, system_prompt_3, system_prompt_4有可能是空的，具体逻辑处理交给agent
+
+
+不错，做的很完美，下一步我们就要实现这个接口的agent系统，同时也一起做好agent回复后的字段和数据库处理 （现在我们在进入agent前，返回信息这个接口也保留，对于测试来说有很大的意义，只是等agent生成结果后会再发送一次）
+
+在处理代码前，我发现当前的数据模型定义有一点问题，我们需要先修改一下，首先需要添加一个“ai_mood”表，这个表中有id，mood和description字段，mood放心情的英语，description放对这个心情的中文解释，接着，你在“messages”表中添加一个mood_id字段
+
+
+做的很好，然后我们正式开始完成agent的开发，把接口“I. ”的2.3两步骤——agent的实现和返回结果的处理
