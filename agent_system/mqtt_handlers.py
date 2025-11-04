@@ -655,7 +655,8 @@ def handle_device_object_detected(topic, payload):
                     system_prompt_4=system_prompt_4,
                     conversation_num=conversation_num,
                     last_conversation_summary=last_conversation_summary,
-                    is_first_talk=True  # 接口I始终是第一次对话
+                    is_first_talk=True,  # 接口I始终是第一次对话
+                    human_message=None  # 接口I使用默认的"hi"
                 )
                 
                 logger.info(f"Agent生成回复成功: {agent_response.message[:50]}...")
@@ -881,12 +882,12 @@ def handle_device_user_response(topic, payload):
                                     ongoing_word.is_reviewed = True
                                     ongoing_word.reviewed_time = timezone.now()
                                     logger.info(f"单词 {word} 已学习且复习过1次，设置为复习2次")
-                                else:
-                                    # 设置is_learned=true，reviewed_typed=1
+                                elif not ongoing_word.is_learned:
+                                    # 如果未学习，只设置is_learned=true，不修改reviewed_typed（保持为0）
                                     ongoing_word.is_learned = True
                                     ongoing_word.learned_time = timezone.now()
-                                    ongoing_word.reviewed_typed = 1
-                                    logger.info(f"单词 {word} 标记为已学习，reviewed_typed=1")
+                                    logger.info(f"单词 {word} 标记为已学习，reviewed_typed保持为0")
+                                # 如果is_learned已经是true但reviewed_typed不是1，不做任何修改
                                 
                                 ongoing_word.save()
                                 passed_words.append({
@@ -1034,7 +1035,8 @@ def handle_device_user_response(topic, payload):
                     system_prompt_4=system_prompt_4,
                     conversation_num=conversation_num,
                     last_conversation_summary=last_conversation_summary,
-                    is_first_talk=False  # 接口II不是第一次对话
+                    is_first_talk=False,  # 接口II不是第一次对话
+                    human_message=human_audio_message  # 接口II使用实际的用户消息
                 )
                 
                 logger.info(f"Agent生成回复成功: {agent_response.message[:50]}...")

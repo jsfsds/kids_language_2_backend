@@ -207,7 +207,8 @@ def invoke_agent(
     system_prompt_4: Optional[str],
     conversation_num: int,
     last_conversation_summary: Optional[str],
-    is_first_talk: bool = True
+    is_first_talk: bool = True,
+    human_message: Optional[str] = None
 ) -> AgentResponse:
     """
     调用Agent生成回复
@@ -223,6 +224,7 @@ def invoke_agent(
         conversation_num: 对话次数
         last_conversation_summary: 上次对话摘要
         is_first_talk: 是否是第一次对话
+        human_message: 用户消息（儿童说的话）。如果为None，接口I会使用"hi"，接口II必须提供
         
     Returns:
         AgentResponse: Agent生成的结构化响应
@@ -281,7 +283,13 @@ def invoke_agent(
             config = {"configurable": {"thread_id": str(conversation_id)}}
             
             # 构建用户消息
-            user_message = f"""请作为物体"{object_name}"的翻译官，用英语向儿童介绍这个物体，并开始一段有趣的对话。"""
+            # 如果提供了human_message，使用它（接口II）
+            # 如果没有提供，使用简单的问候语（接口I）
+            if human_message is not None:
+                user_message = human_message
+            else:
+                # 接口I：使用简单的问候语，模拟儿童打招呼
+                user_message = "hi"
             
             # 调用Agent
             result = agent.invoke(
