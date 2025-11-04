@@ -10,8 +10,8 @@ from langchain_openai import ChatOpenAI
 
 load_dotenv()
 
-api_key = os.getenv("QWEN_API_KEY")
-base_url = os.getenv("QWEN_API_BASE")
+api_key = os.getenv("SILICONFLOW_API_KEY")
+base_url = os.getenv("SILICONFLOW_API_BASE")
 
 # ===== PostgreSQL 数据库连接配置 =====
 DB_URI = "postgresql://postgres:jsfsds1127@localhost:5432/postgres?sslmode=disable"
