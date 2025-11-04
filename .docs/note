@@ -1,0 +1,84 @@
+现在我们来开发agent智能回复模块（硬件同后端的交互方式仍然是MQTT）
+这部分的内容比较复杂，我会把完整的数据传输，读取，数据库交互，后端数据/逻辑处理告诉你，我一共会分为三个步骤：
+1. 写处理对开发板MQTT发送来数据的处理，数据库交互，验证，整理好响应格式和字段输入给agent的代码
+2. 基于LangChain开发agent系统，agent根据后端处理好的信息，生成内容
+3. 对agent生成的内容做处理，后续更新数据库/返回开发板
+
+这边我先简单和你说一下儿童实用硬件和物体交互过程中的请求内容，一共有三种类型：
+I. 儿童操作，用玩具触碰物体后，部署在树莓派中的相机识别到物体，用yolo检测出结果，把物体名称和自己的device_id 发送给后端；后端在一系列操作处理和agent生成后，会把agent生成的英文语句+会话的conversation_id，这次会话中使用的单词used_words，单词词性part_of_speech，以及这次会话中代表AI心情的 mood_id返还
+
+II. 物体播放“I”步骤生成的音频后，语音输入，部署在树莓派中的麦克风识别出语音，把语音内容，上一步后端返回的conversation_id，上一部后端返回的used_words，以及自己的device_id返回给后端；
+后端会先接一个简单的agent用于判断儿童本次对话是否对used_word掌握完全，然后去一系列操作处理和agent生成后，会把agent生成的英文语句+会话的conversation_id，这次会话中使用的单词used_words，单词词性part_of_speech，以及这次会话中代表AI心情的 mood_id返还
+
+III. 儿童结束本次对话，发送自己的device_id,conversation_id发送，后端做对应处理工作。
+
+你先理解并记住以上信息，接下来我把具体的关于步骤“I”的描述提供给你，然后你开发
+
+
+现在我们来开发agent智能回复模块“I”
+
+这部分的内容比较复杂（I和II都很复杂），我会把完整的数据传输，读取，数据库交互，后端数据/逻辑处理告诉你，我一共会分为三个步骤：
+1. 写处理对开发板MQTT发送来数据的处理，数据库交互，验证，整理好响应格式和字段输入给agent的代码
+2. 基于LangChain开发agent系统，agent根据后端处理好的信息，生成内容
+3. 对agent生成的内容做处理，后续更新数据库/返回开发板
+
+对于I的步骤1. ：
+来自开发板识别到物体后会发送以下字段：
+主题：device/object_detected
+{
+"device_id": "string",
+"object_name": "string"
+}
+
+接着：
+1.1 后端根据device_id去user表中，搜索出对应的user_id和island_type ； 同时后端根据object_name去preset_object_identification表中查询是否已有，如果有，则把对应的object_identification和description读取（之后会提供给agent），如果没有，则暂时保持object_identification和description为空，之后agent内部系统会根据是否为空做对应判断（提醒一下，这里不是要写入数据库，只是查询，之后会使用）
+
+1.2 携带user_id，device_id，island_type，object_identification，object_name在conversations表中存储新记录， 设置这个记录的is_active为True，conversation_summary为空，created_at为当前时间，更新时间保持为空
+
+1.3 在完成conversations表的存储后，携带user_id，device_id，island_type，object_identification，object_name去查询是否有已有记录，如果有，把这个记录的conversation_num增加1，同时如果这里的object_identification不为空，则把conversaiton_id中的object_identification更新为同样的值；如果没有，新增一条记录，这个记录的conversation_num为1，暂时保持last_conversation_summary为空。
+
+1.4 这一步的核心任务是根据数据库信息，生成一个learning_requirements字段，用于指导agent回复中可以加入的单词，不过，根据各种情况，这个字段的内容会有不同，我下面会把不同的情况都告诉你：
+首先后端携带user_id去user_study_plan表中查询是否有is_activated=true的字段
+
+----
+1.4-1 如果没有is_activated=true的记录，则learning_requirements的字段内容是：
+当前没有正在进行的单词学习计划，和儿童进行英语自然对话即可，无需针对性使用词汇。
+----
+
+
+如果is_activated=true的记录，携带这个字段中的id，去user_ongoing_plan表中查询这个plan_id(就是刚刚那张表的id)，根据其中 is_learned=false 和 reviewed_typed = 1 的词语的不同，生成以下learning_requirements：
+----
+1.4-2 既有待学习词语（有is_learned=false的词语），也有待复习词语（有is_reviewed= 1的词语）则learning_requirements的字段内容是：
+词汇状态：
+- 待学习：word1,word2,word3,....
+- 待复习：word1,word2,...
+指令：在对话中自然融入1-2个上述词汇，优先使用待复习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出。
+----
+
+----
+1.4-3 只有待学习词语（有is_learned=false的词语），但没有待复习词语（没有is_reviewed= 1的词语），则learning_requirements的字段内容是：
+词汇状态：
+- 待学习：word1,word2,word3,....
+- 没有待复习的词语
+指令：在对话中自然融入1-2个待学习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出。
+----
+
+----
+1.4-4 没有待学习词语（没有is_learned=false的词语），只有待复习词语（有is_reviewed= 1的词语），则learning_requirements的字段内容是：
+词汇状态：
+- 没有待学习的词语
+- 待复习：word1,word2,...
+指令：在对话中自然融入1-2个待复习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出。
+----
+
+----
+1.4-5 全部掌握，待学习和待复习词语都没有，）则learning_requirements的字段内容是：
+进行自然对话即可，无需针对性使用词汇。
+----
+
+1.5 最后，后端会根据island_type 去agent_system_prompt表中查询对应的系统提示词(system_prompt_1, system_prompt_2, system_prompt_3, system_prompt_4)
+
+在以上处理过后，在进入agent之前，后端处理好，准备提供给它的字段有：
+conversation_id, device_id, island_type, object_identification, object_name, learning_requirements，system_prompt_1, system_prompt_2, system_prompt_3, system_prompt_4，conversation_num，last_conversation_summary
+
+其中object_identification和last_conversation_summary，system_prompt_1, system_prompt_2, system_prompt_3, system_prompt_4有可能是空的，具体逻辑处理交给agent
