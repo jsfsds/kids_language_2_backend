@@ -5,9 +5,10 @@ MQTT 消息处理器
 import json
 import logging
 from django.db import transaction
-from user_system.models import User, UserStudyPlan, UserOngoingPlan
-from .models import Conversation, LongTermMemory, PresetObjectIdentification, AgentSystemPrompt
+from user_system.models import User, UserStudyPlan, UserOngoingPlan, Word, WordMeaning
+from .models import Conversation, LongTermMemory, PresetObjectIdentification, AgentSystemPrompt, AiMood, Message
 from .mqtt_client import mqtt_client
+from .agent_service import invoke_agent, AgentResponse
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ def _send_response(device_id, status, message, island_type=None):
 
 def _send_object_detected_response(device_id, status, message, agent_data=None):
     """
-    发送物体识别响应消息
+    发送物体识别响应消息（步骤1的数据准备）
     
     Args:
         device_id: 设备ID
@@ -66,9 +67,168 @@ def _send_object_detected_response(device_id, status, message, agent_data=None):
         logger.error(f"发送物体识别响应消息失败: {e}")
 
 
+def _send_agent_response(device_id, status, message, response_data=None):
+    """
+    发送Agent生成结果的响应消息
+    
+    Args:
+        device_id: 设备ID
+        status: 状态码 ('success' 或 'error')
+        message: 响应消息
+        response_data: Agent生成的结果数据（仅在成功时包含）
+    """
+    response_topic = f"server/device/{device_id}/object_detected/agent_response"
+    response_payload = {
+        "status": status,
+        "message": message,
+        "device_id": device_id
+    }
+    
+    if response_data:
+        response_payload.update(response_data)
+    
+    try:
+        mqtt_client.publish(response_topic, response_payload, qos=1)
+        logger.info(f"已发送Agent响应消息到 {response_topic}: {status}")
+    except Exception as e:
+        logger.error(f"发送Agent响应消息失败: {e}")
+
+
+def _process_agent_response(
+    agent_response: AgentResponse,
+    conversation_id: int,
+    user_id,
+    device_id: str,
+    island_type: str,
+    object_name: str
+) -> dict:
+    """
+    处理Agent生成的结果
+    
+    Args:
+        agent_response: Agent生成的结构化响应
+        conversation_id: 对话ID
+        user_id: 用户ID
+        device_id: 设备ID
+        island_type: 岛屿类型
+        object_name: 物体名称
+        
+    Returns:
+        dict: 处理后的响应数据
+    """
+    with transaction.atomic():
+        # 1. 更新object_identification到conversations和long_term_memory表
+        conversation = Conversation.objects.get(id=conversation_id)
+        if not conversation.object_identification and agent_response.object_identification:
+            conversation.object_identification = agent_response.object_identification
+            conversation.save()
+            logger.info(f"更新conversation的object_identification: {agent_response.object_identification}")
+        
+        # 更新long_term_memory
+        try:
+            memory = LongTermMemory.objects.get(
+                user_id=user_id,
+                device_id=device_id,
+                island_type=island_type,
+                object_name=object_name
+            )
+            if not memory.object_identification and agent_response.object_identification:
+                memory.object_identification = agent_response.object_identification
+                memory.save()
+                logger.info(f"更新long_term_memory的object_identification: {agent_response.object_identification}")
+        except LongTermMemory.DoesNotExist:
+            logger.warning(f"未找到long_term_memory记录")
+        
+        # 2. 查询ai_mood对象
+        ai_mood_obj = None
+        mood_id = None
+        try:
+            ai_mood_obj = AiMood.objects.get(mood=agent_response.ai_mood)
+            mood_id = ai_mood_obj.id
+            logger.info(f"找到AI心情: {agent_response.ai_mood} (id: {mood_id})")
+        except AiMood.DoesNotExist:
+            logger.warning(f"未找到AI心情: {agent_response.ai_mood}")
+        
+        # 3. 将message、words_used、mood_id写入messages表
+        message_obj = Message.objects.create(
+            user_id=user_id,
+            device_id=device_id,
+            conversation_id=conversation_id,
+            sender='ai',
+            message=agent_response.message,
+            words_used=agent_response.words_used,
+            mood_id=ai_mood_obj  # 传入AiMood实例，而不是ID
+        )
+        logger.info(f"创建消息记录: message_id={message_obj.id}")
+        
+        # 4. 根据words_used、part_of_speech、chinese_translation查询词性
+        # 词性映射：verb/noun/adjective/exclamation/discourse marker/adverb
+        part_of_speech_map = {
+            'verb': None,
+            'noun': None,
+            'adjective': None,
+            'exclamation': None,
+            'discourse marker': None,
+            'adverb': None
+        }
+        
+        for word, pos, translation in zip(
+            agent_response.words_used,
+            agent_response.part_of_speech,
+            agent_response.chinese_translation
+        ):
+            try:
+                # 查询word表
+                word_obj = Word.objects.get(words=word)
+                # 查询word_meaning表，匹配part_of_speech和chinese_translation
+                meaning = WordMeaning.objects.filter(
+                    word=word_obj,
+                    part_of_speech=pos,
+                    chinese_translation=translation
+                ).first()
+                
+                if meaning:
+                    # 根据词性映射到对应的字段
+                    pos_lower = pos.lower()
+                    if 'verb' in pos_lower or pos_lower == 'v.' or pos_lower == 'v':
+                        part_of_speech_map['verb'] = word
+                    elif 'noun' in pos_lower or pos_lower == 'n.' or pos_lower == 'n':
+                        part_of_speech_map['noun'] = word
+                    elif 'adjective' in pos_lower or pos_lower == 'adj.' or pos_lower == 'adj' or pos_lower == 'a.':
+                        part_of_speech_map['adjective'] = word
+                    elif 'adverb' in pos_lower or pos_lower == 'adv.' or pos_lower == 'adv':
+                        part_of_speech_map['adverb'] = word
+                    elif 'interjection' in pos_lower or 'exclamation' in pos_lower or pos_lower == 'int.':
+                        part_of_speech_map['exclamation'] = word
+                    elif 'discourse' in pos_lower or 'marker' in pos_lower:
+                        part_of_speech_map['discourse marker'] = word
+                    
+                    logger.info(f"找到单词匹配: {word} ({pos}) - {translation}")
+            except Word.DoesNotExist:
+                logger.warning(f"未找到单词: {word}")
+            except Exception as e:
+                logger.error(f"查询单词词性时出错: {e}")
+        
+        # 5. 构建响应数据
+        response_data = {
+            "conversation_id": conversation_id,
+            "object_identification": agent_response.object_identification,
+            "message": agent_response.message,
+            "verb": part_of_speech_map['verb'],
+            "noun": part_of_speech_map['noun'],
+            "adjective": part_of_speech_map['adjective'],
+            "exclamation": part_of_speech_map['exclamation'],
+            "discourse_marker": part_of_speech_map['discourse marker'],
+            "adverb": part_of_speech_map['adverb'],
+            "mood_id": mood_id
+        }
+        
+        return response_data
+
+
 def _generate_learning_requirements(user_id):
     """
-    生成学习需求字符串
+    生成学习需求字符串（包含words、part_of_speech、chinese_translation）
     
     Args:
         user_id: 用户ID
@@ -87,41 +247,55 @@ def _generate_learning_requirements(user_id):
             # 1.4-1: 没有激活的学习计划
             return "当前没有正在进行的单词学习计划，和儿童进行英语自然对话即可，无需针对性使用词汇。"
         
-        # 查询待学习词语（is_learned=False）
-        words_to_learn = UserOngoingPlan.objects.filter(
+        # 查询待学习词语（is_learned=False），只取10个
+        words_to_learn_queryset = UserOngoingPlan.objects.filter(
             plan_id=activated_plan.id,
             is_learned=False
-        ).values_list('words', flat=True).distinct()
+        ).values('words', 'part_of_speech', 'chinese_translation').distinct()[:10]
         
-        # 查询待复习词语（reviewed_typed=1）
-        words_to_review = UserOngoingPlan.objects.filter(
+        # 查询待复习词语（reviewed_typed=1），全部读取
+        words_to_review_queryset = UserOngoingPlan.objects.filter(
             plan_id=activated_plan.id,
             reviewed_typed=1
-        ).values_list('words', flat=True).distinct()
+        ).values('words', 'part_of_speech', 'chinese_translation').distinct()
         
-        words_to_learn_list = list(words_to_learn)
-        words_to_review_list = list(words_to_review)
+        words_to_learn_list = list(words_to_learn_queryset)
+        words_to_review_list = list(words_to_review_queryset)
+        
+        # 格式化词汇信息
+        def format_words(words_list):
+            """格式化词汇列表为字符串"""
+            if not words_list:
+                return ""
+            formatted = []
+            for item in words_list:
+                formatted.append(f"{item['words']} ({item['part_of_speech']}) - {item['chinese_translation']}")
+            return "\n  ".join(formatted)
         
         # 1.4-2: 既有待学习词语，也有待复习词语
         if words_to_learn_list and words_to_review_list:
             return f"""词汇状态：
-- 待学习：{','.join(words_to_learn_list)}
-- 待复习：{','.join(words_to_review_list)}
-指令：在对话中自然融入1-2个上述词汇，优先使用待复习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出。"""
+- 待学习：
+  {format_words(words_to_learn_list)}
+- 待复习：
+  {format_words(words_to_review_list)}
+指令：在对话中自然融入1-2个上述词汇，优先使用待复习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出，同时必须包含对应的"part_of_speech"和"chinese_translation"字段。"""
         
         # 1.4-3: 只有待学习词语，没有待复习词语
         if words_to_learn_list and not words_to_review_list:
             return f"""词汇状态：
-- 待学习：{','.join(words_to_learn_list)}
+- 待学习：
+  {format_words(words_to_learn_list)}
 - 没有待复习的词语
-指令：在对话中自然融入1-2个待学习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出。"""
+指令：在对话中自然融入1-2个待学习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出，同时必须包含对应的"part_of_speech"和"chinese_translation"字段。"""
         
         # 1.4-4: 没有待学习词语，只有待复习词语
         if not words_to_learn_list and words_to_review_list:
             return f"""词汇状态：
 - 没有待学习的词语
-- 待复习：{','.join(words_to_review_list)}
-指令：在对话中自然融入1-2个待复习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出。"""
+- 待复习：
+  {format_words(words_to_review_list)}
+指令：在对话中自然融入1-2个待复习词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出，同时必须包含对应的"part_of_speech"和"chinese_translation"字段。"""
         
         # 1.4-5: 全部掌握
         return "进行自然对话即可，无需针对性使用词汇。"
@@ -297,7 +471,7 @@ def handle_device_object_detected(topic, payload):
                 "last_conversation_summary": last_conversation_summary
             }
             
-            # 发送成功响应
+            # 发送成功响应（步骤1的数据准备）
             _send_object_detected_response(
                 device_id,
                 "success",
@@ -306,6 +480,56 @@ def handle_device_object_detected(topic, payload):
             )
             
             logger.info(f"物体识别处理完成: conversation_id={conversation_id}, object_name={object_name}")
+            
+            # 步骤2和3：调用Agent并处理结果
+            try:
+                logger.info("开始调用Agent生成回复...")
+                agent_response = invoke_agent(
+                    conversation_id=conversation_id,
+                    device_id=device_id,
+                    island_type=island_type,
+                    object_identification=object_identification,
+                    object_name=object_name,
+                    learning_requirements=learning_requirements,
+                    system_prompt_1=system_prompt_1,
+                    system_prompt_2=system_prompt_2,
+                    system_prompt_3=system_prompt_3,
+                    system_prompt_4=system_prompt_4,
+                    conversation_num=conversation_num,
+                    last_conversation_summary=last_conversation_summary,
+                    is_first_talk=True  # 接口I始终是第一次对话
+                )
+                
+                logger.info(f"Agent生成回复成功: {agent_response.message[:50]}...")
+                
+                # 处理Agent生成的结果
+                response_data = _process_agent_response(
+                    agent_response=agent_response,
+                    conversation_id=conversation_id,
+                    user_id=user.id,  # 使用user.id而不是user_id变量
+                    device_id=device_id,
+                    island_type=island_type,
+                    object_name=object_name
+                )
+                
+                # 发送Agent响应消息
+                _send_agent_response(
+                    device_id,
+                    "success",
+                    "Agent生成回复成功",
+                    response_data
+                )
+                
+                logger.info(f"Agent处理完成: conversation_id={conversation_id}")
+                
+            except Exception as e:
+                logger.error(f"调用Agent或处理结果时出错: {e}", exc_info=True)
+                _send_agent_response(
+                    device_id,
+                    "error",
+                    f"Agent处理失败: {str(e)}",
+                    None
+                )
             
     except json.JSONDecodeError as e:
         logger.error(f"解析 device/object_detected 消息 JSON 失败: {e}, 原始消息: {payload}")

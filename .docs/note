@@ -93,12 +93,33 @@ conversation_id, device_id, island_type, object_identification, object_name, lea
 
 在agent中：我们的动态系统提示词要区分：是否是第一次对话 ；是否是第一次接触该物体 ； 物体是否有既定身份）
 
-对于agent的记忆系统，给langchain自己通过InMemorySaver()控制，我们的DB_URI我已经在.env中定义好了
+对于agent的记忆系统，给langchain自己通过InMemorySaver()控制，我们的DB_URI我已经在.env中定义好了，然后需要你注意的是，负责控制记忆的thread_id，直接使用我们的conversation_id
 
 然后我会要求agent的输出格式结构化，要产出以下字段：
 object_identification(这个如果已有，就直接用输入的，如果没有，那么是由ai生成的) 
 message（ai生成的英文同儿童交互的文本） 
-word_used（在这次对话中，使用到的单词） 
+word_used（在这次对话中，使用到的单词,和learning_requirements中的保持一致）
+part_of_speech（在这次对话中，使用到的单词的词性,和learning_requirements中的保持一致）
+chinese_translation（在这次对话中，使用到的单词的中文翻译,和learning_requirements中的保持一致）
 ai_mood（只能是happy，excited，curious，proud，sad，confused，sleepy，playful，caring，surprised中的一个，这点我们需要在系统提示词中指定好）
 
+现在详细给你说说动态提示词，虽然叫动态提示词，但dynamic_prompt中还是分为静态（即不管什么情况都有）和动态（根据传入agent的一些字段选择）两部分：
 
+静态部分：
+
+动态部分：
+
+
+
+
+最后，由大模型生成的response，我们需要做以下处理：
+
+object_identification（注意这是大模型生成的！）：携带device_id，object_id，island_type和user_id，去conversations和long_term_memory对应表中查询object_identification（注意这是数据库字段！），如果object_identification已经有了就不动，如果是空的，就把大模型生成的object_identification写入
+
+ai_mood：先去"ai_mood"表中查询对应的id
+message＆words_used＆查询到的mood_id: 以sender=ai，把结果写入message表中
+
+然后，根据word_used，part_of_speech和chinese_translation，去words和words_meaning表检索是否一致，如果一致，把其中对应的词语词性记录在verb/noun/adjective/exclamation/discourse marker/adverb字段中，之后通过MQTT发送（如果没有这个词，就是null）
+
+最后，我们通过MQTT返回这些字段
+conversation_id + object_identification + message + verb/noun/adjective/exclamation/discourse marker/adverb + mood_id

@@ -165,6 +165,95 @@
 - 响应消息的 QoS 级别为 1，确保设备能收到响应
 - `agent_data` 中的所有字段都已准备好，可以直接提供给 agent 系统使用
 - `object_identification`、`last_conversation_summary` 和 `system_prompt_*` 字段可能为空，agent 会根据这些字段是否为空做相应处理
+- **注意：** 此响应仅包含步骤1的数据准备结果，用于调试。Agent生成的实际回复会发送到另一个响应主题（见下文）
+
+---
+
+### 3. 物体识别触发对话（步骤I - Agent生成结果）
+
+**说明：** 此响应是在步骤2（Agent生成）和步骤3（结果处理）完成后发送的，包含Agent生成的最终回复内容。
+
+**响应主题：** `server/device/{device_id}/object_detected/agent_response`
+
+**响应消息格式（JSON）：**
+
+成功响应：
+```json
+{
+    "status": "success",
+    "message": "Agent生成回复成功",
+    "device_id": "string",
+    "conversation_id": 1,
+    "object_identification": "string",
+    "message": "AI生成的英文对话文本",
+    "verb": "word" | null,
+    "noun": "word" | null,
+    "adjective": "word" | null,
+    "exclamation": "word" | null,
+    "discourse_marker": "word" | null,
+    "adverb": "word" | null,
+    "mood_id": 1
+}
+```
+
+错误响应：
+```json
+{
+    "status": "error",
+    "message": "错误描述信息",
+    "device_id": "string"
+}
+```
+
+**响应字段说明：**
+- `conversation_id`: 对话会话ID（与步骤1返回的conversation_id相同）
+- `object_identification`: 物体的身份标识
+  - 如果数据库中已有，则使用已有的身份
+  - 如果数据库中没有，则由Agent根据物体特点和岛屿类型创造性地赋予
+- `message`: Agent生成的英文对话文本，用于与儿童交互
+- `verb`: 使用的动词单词（如果有且词性匹配），否则为 `null`
+- `noun`: 使用的名词单词（如果有且词性匹配），否则为 `null`
+- `adjective`: 使用的形容词单词（如果有且词性匹配），否则为 `null`
+- `exclamation`: 使用的感叹词单词（如果有且词性匹配），否则为 `null`
+- `discourse_marker`: 使用的语篇标记词（如果有且词性匹配），否则为 `null`
+- `adverb`: 使用的副词单词（如果有且词性匹配），否则为 `null`
+- `mood_id`: AI心情的ID（对应 `ai_mood` 表中的id）
+
+**词性字段说明：**
+- 词性字段（`verb`、`noun`、`adjective`、`exclamation`、`discourse_marker`、`adverb`）会根据Agent返回的 `words_used`、`part_of_speech` 和 `chinese_translation` 在数据库中查询匹配
+- 只有找到完全匹配的记录（单词、词性、中文翻译都一致）时，才会将单词写入对应的词性字段
+- 如果未找到匹配或单词不在学习计划中，对应字段为 `null`
+- 一个单词只会映射到一个词性字段（根据词性优先级）
+
+**响应状态码说明：**
+- `success`: Agent生成和处理成功
+- `error`: Agent处理失败（可能的原因：Agent调用失败、数据库错误、AI心情不存在等）
+
+**处理流程：**
+1. **步骤2：** 调用LangChain Agent生成结构化回复
+   - 使用 `conversation_id` 作为 `thread_id` 保持上下文记忆
+   - Agent根据动态系统提示词生成回复
+   - 返回结构化数据：`object_identification`、`message`、`words_used`、`part_of_speech`、`chinese_translation`、`ai_mood`
+
+2. **步骤3：** 处理Agent生成的结果
+   - 更新 `conversations` 和 `long_term_memory` 表中的 `object_identification`（如果Agent生成了新身份）
+   - 查询 `ai_mood` 表获取心情ID
+   - 将消息写入 `messages` 表（`sender='ai'`）
+   - 根据 `words_used`、`part_of_speech`、`chinese_translation` 查询词性并映射到对应字段
+   - 发送MQTT响应消息
+
+**日志输出：**
+- 成功：`Agent处理完成: conversation_id={conversation_id}`
+- 失败：`调用Agent或处理结果时出错: {错误信息}`
+
+**说明：**
+- QoS 级别：1（至少送达一次）
+- **硬件设备需要订阅响应主题 `server/device/{device_id}/object_detected/agent_response` 来接收Agent生成的回复**
+- 响应消息的 QoS 级别为 1，确保设备能收到响应
+- Agent使用PostgreSQL作为checkpointer，保持对话上下文记忆
+- `object_identification` 可能由Agent创造性地生成，符合"物国"世界观
+- `message` 字段包含简单、清晰、符合儿童认知水平的英语表达
+- `ai_mood` 只能是以下选项之一：happy, excited, curious, proud, sad, confused, sleepy, playful, caring, surprised
 
 ---
 
