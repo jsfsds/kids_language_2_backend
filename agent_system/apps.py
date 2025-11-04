@@ -38,7 +38,8 @@ class AgentSystemConfig(AppConfig):
             from .mqtt_handlers import (
                 handle_device_agent_type, 
                 handle_device_object_detected,
-                handle_device_user_response
+                handle_device_user_response,
+                handle_device_user_stop
             )
             
             # 连接 MQTT Broker
@@ -69,6 +70,13 @@ class AgentSystemConfig(AppConfig):
                 topic="device/user_response",
                 qos=1,
                 callback=handle_device_user_response
+            )
+            
+            # 订阅设备用户停止对话主题
+            mqtt_client.subscribe(
+                topic="device/user_stop",
+                qos=1,
+                callback=handle_device_user_stop
             )
             
             _initialized = True

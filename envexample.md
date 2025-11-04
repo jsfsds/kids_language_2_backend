@@ -22,7 +22,7 @@ SILICONFLOW_API_KEY=your_api_key
 SILICONFLOW_API_BASE=https://api.siliconflow.cn/v1
 
 # ==================== LangChain上下文存储 ====================
-DB_URI=postgresql://postgres:jsfsds1127@localhost:5432/kids_language_2?sslmode=disable
+DB_URI=postgresql://postgres:xx@localhost:5432/kids_language_2?sslmode=disable
 
 
 # ==================== LangSmith监控 ====================

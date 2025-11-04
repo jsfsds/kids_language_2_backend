@@ -513,3 +513,103 @@
 - 用户消息会保存到 `messages` 表（`sender='human'`）
 
 ---
+
+### 5. 用户停止对话并生成总结
+
+**主题：** `device/user_stop`
+
+**消息方向：** 硬件设备 → 服务器
+
+**消息格式（JSON）：**
+```json
+{
+    "device_id": "string",
+    "conversation_id": int
+}
+```
+
+**处理逻辑：**
+
+1. **步骤1：查询对话信息**
+   - 根据 `conversation_id` 查询 `conversations` 表
+   - 获取 `user_id`、`island_type`、`object_name`、`object_identification`
+   - 如果对话不存在，返回错误
+
+2. **步骤2：读取对话消息**
+   - 从 `messages` 表中读取该 `conversation_id` 的所有消息（`sender='human'` 和 `sender='ai'`）
+   - 按 `created_at` 时间顺序排列
+   - 如果没有任何消息记录，返回错误
+
+3. **步骤3：生成对话总结**
+   - 调用对话总结生成Agent（`conversation_summary_agent`）
+   - Agent接收物体身份和所有消息记录
+   - Agent生成中文总结，包括：
+     - 物体的身份（在"物国"中的角色）
+     - 对话内容总结（儿童和物体之间的对话主题和主要内容）
+   - 总结长度控制在50-150字之间
+
+4. **步骤4：保存总结**
+   - 将生成的 `conversation_summary` 保存到 `conversations` 表的 `conversation_summary` 字段
+   - 将 `is_active` 设置为 `false`（标记对话已结束）
+
+5. **步骤5：更新长期记忆**
+   - 根据 `user_id`、`device_id`、`island_type`、`object_name` 精确查询 `long_term_memory` 表
+   - 将 `last_conversation_summary` 更新为当前生成的 `conversation_summary`
+   - 如果未找到记录，记录警告日志但不影响流程
+
+**响应主题：** `server/device/{device_id}/user_stop/response`
+
+**响应消息格式（JSON）：**
+
+成功响应：
+```json
+{
+    "status": "success",
+    "message": "对话已结束，总结已生成",
+    "device_id": "string",
+    "conversation_summary": "这是对话的中文总结，包括物体身份和对话内容..."
+}
+```
+
+错误响应：
+```json
+{
+    "status": "error",
+    "message": "错误描述信息",
+    "device_id": "string"
+}
+```
+
+**响应字段说明：**
+- `conversation_summary`: 对话总结文本（中文），包含物体身份和对话内容总结
+  - 仅在成功时包含
+  - 长度通常在50-150字之间
+  - 格式简洁清晰，适合家长阅读
+
+**响应状态码说明：**
+- `success`: 处理成功，对话已结束并生成总结
+- `error`: 处理失败（可能的原因：缺少字段、conversation不存在、没有消息记录、Agent调用失败等）
+
+**处理流程说明：**
+1. 使用数据库事务确保数据一致性
+2. 对话总结生成使用独立的Agent（`conversation_summary_agent`）
+3. Agent会根据所有消息记录生成综合性总结
+4. 总结会同时保存到 `conversations` 和 `long_term_memory` 表
+5. 对话结束后，`is_active` 字段会被设置为 `false`，该对话将不再接受新的消息
+
+**日志输出：**
+- 成功：`用户停止对话处理完成: conversation_id={conversation_id}`
+- 失败：`处理 device/user_stop 消息时出错: {错误信息}`
+
+**说明：**
+- QoS 级别：1（至少送达一次）
+- 该主题在 Django 应用启动时自动订阅
+- 消息处理使用数据库事务，确保数据一致性
+- **硬件设备需要订阅响应主题 `server/device/{device_id}/user_stop/response` 来接收处理结果**
+- 响应消息的 QoS 级别为 1，确保设备能收到响应
+- 对话总结生成是异步的，可能需要几秒钟时间
+- 如果对话没有消息记录，无法生成总结，会返回错误
+- 生成的总结会保存到数据库中，可用于后续查询和展示
+- `long_term_memory` 表中的 `last_conversation_summary` 会被更新，用于下次对话时提供上下文
+
+---

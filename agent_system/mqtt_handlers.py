@@ -11,6 +11,7 @@ from .models import Conversation, LongTermMemory, PresetObjectIdentification, Ag
 from .mqtt_client import mqtt_client
 from .agent_service import invoke_agent, AgentResponse
 from .agents.word_mastery_agent import invoke_word_mastery_agent
+from .agents.conversation_summary_agent import invoke_conversation_summary_agent
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +153,33 @@ def _send_user_response_agent_response(device_id, status, message, response_data
         logger.info(f"已发送用户响应Agent响应消息到 {response_topic}: {status}")
     except Exception as e:
         logger.error(f"发送用户响应Agent响应消息失败: {e}")
+
+
+def _send_user_stop_response(device_id, status, message, conversation_summary=None):
+    """
+    发送用户停止对话响应消息
+    
+    Args:
+        device_id: 设备ID
+        status: 状态码 ('success' 或 'error')
+        message: 响应消息
+        conversation_summary: 对话总结（仅在成功时包含）
+    """
+    response_topic = f"server/device/{device_id}/user_stop/response"
+    response_payload = {
+        "status": status,
+        "message": message,
+        "device_id": device_id
+    }
+    
+    if conversation_summary:
+        response_payload["conversation_summary"] = conversation_summary
+    
+    try:
+        mqtt_client.publish(response_topic, response_payload, qos=1)
+        logger.info(f"已发送用户停止对话响应消息到 {response_topic}: {status}")
+    except Exception as e:
+        logger.error(f"发送用户停止对话响应消息失败: {e}")
 
 
 def _process_agent_response(
@@ -1093,4 +1121,139 @@ def handle_device_user_response(topic, payload):
             _send_user_response_data_preparation(device_id, "error", f"处理消息时出错: {str(e)}")
         else:
             _send_user_response_data_preparation("unknown", "error", f"处理消息时出错: {str(e)}")
+
+
+def handle_device_user_stop(topic, payload):
+    """
+    处理设备用户停止对话消息
+    
+    主题: device/user_stop
+    消息格式: {
+        "device_id": "string",
+        "conversation_id": int
+    }
+    
+    响应主题: server/device/{device_id}/user_stop/response
+    响应格式: {
+        "status": "success" | "error",
+        "message": "string",
+        "device_id": "string",
+        "conversation_summary": "string" (仅在成功时包含)
+    }
+    """
+    device_id = None
+    conversation_id = None
+    
+    try:
+        # 解析 JSON 消息
+        data = json.loads(payload)
+        device_id = data.get('device_id')
+        conversation_id = data.get('conversation_id')
+        
+        if not device_id:
+            logger.error("收到 device/user_stop 消息，但缺少 device_id")
+            _send_user_stop_response("unknown", "error", "缺少 device_id 字段")
+            return
+        
+        if conversation_id is None:
+            logger.error(f"收到 device/user_stop 消息，但缺少 conversation_id (device_id: {device_id})")
+            _send_user_stop_response(device_id, "error", "缺少 conversation_id 字段")
+            return
+        
+        with transaction.atomic():
+            # 1. 根据conversation_id查询conversations表
+            try:
+                conversation = Conversation.objects.get(id=conversation_id)
+                user_id = conversation.user_id
+                device_id_from_db = conversation.device_id  # 使用conversation中的device_id
+                island_type = conversation.island_type
+                object_name = conversation.object_name
+                object_identification = conversation.object_identification or ""
+            except Conversation.DoesNotExist:
+                logger.error(f"未找到conversation_id={conversation_id}的对话记录")
+                _send_user_stop_response(device_id, "error", f"未找到conversation_id={conversation_id}的对话记录")
+                return
+            
+            # 2. 从messages表中读取所有human和ai的message，按时间排序
+            messages = Message.objects.filter(
+                conversation_id=conversation_id
+            ).order_by('created_at').values('sender', 'message', 'created_at')
+            
+            if not messages.exists():
+                logger.warning(f"conversation_id={conversation_id}的对话没有消息记录")
+                _send_user_stop_response(device_id, "error", "该对话没有消息记录，无法生成总结")
+                return
+            
+            # 转换为列表格式
+            messages_list = []
+            for msg in messages:
+                messages_list.append({
+                    "sender": msg['sender'],
+                    "message": msg['message'],
+                    "created_at": msg['created_at'].isoformat() if msg['created_at'] else ""
+                })
+            
+            logger.info(f"读取到 {len(messages_list)} 条消息记录")
+            
+            # 3. 调用对话总结生成Agent
+            try:
+                logger.info("开始调用对话总结生成Agent...")
+                conversation_summary = invoke_conversation_summary_agent(
+                    object_identification=object_identification,
+                    messages=messages_list
+                )
+                
+                logger.info(f"对话总结生成成功: {conversation_summary[:50]}...")
+                
+                # 4. 保存conversation_summary到conversations表，设置is_active=False
+                conversation.conversation_summary = conversation_summary
+                conversation.is_active = False
+                conversation.save()
+                logger.info(f"已更新conversation的conversation_summary和is_active状态")
+                
+                # 5. 更新long_term_memory表的last_conversation_summary
+                try:
+                    memory = LongTermMemory.objects.get(
+                        user_id=user_id,
+                        device_id=device_id,
+                        island_type=island_type,
+                        object_name=object_name
+                    )
+                    memory.last_conversation_summary = conversation_summary
+                    memory.save()
+                    logger.info(f"已更新long_term_memory的last_conversation_summary")
+                except LongTermMemory.DoesNotExist:
+                    logger.warning(f"未找到long_term_memory记录，跳过更新")
+                
+                # 6. 发送成功响应
+                _send_user_stop_response(
+                    device_id,
+                    "success",
+                    "对话已结束，总结已生成",
+                    conversation_summary
+                )
+                
+                logger.info(f"用户停止对话处理完成: conversation_id={conversation_id}")
+                
+            except Exception as e:
+                logger.error(f"调用对话总结生成Agent时出错: {e}", exc_info=True)
+                _send_user_stop_response(
+                    device_id,
+                    "error",
+                    f"生成对话总结失败: {str(e)}",
+                    None
+                )
+            
+    except json.JSONDecodeError as e:
+        logger.error(f"解析 device/user_stop 消息 JSON 失败: {e}, 原始消息: {payload}")
+        if device_id:
+            _send_user_stop_response(device_id, "error", f"JSON 解析失败: {str(e)}")
+        else:
+            _send_user_stop_response("unknown", "error", f"JSON 解析失败: {str(e)}")
+    except Exception as e:
+        logger.error(f"处理 device/user_stop 消息时出错: {e}", exc_info=True)
+        if device_id:
+            _send_user_stop_response(device_id, "error", f"处理消息时出错: {str(e)}")
+        else:
+            _send_user_stop_response("unknown", "error", f"处理消息时出错: {str(e)}")
 
