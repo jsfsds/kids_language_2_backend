@@ -12,12 +12,29 @@ from langchain.agents.middleware import dynamic_prompt, ModelRequest
 from langchain.messages import HumanMessage
 from langgraph.checkpoint.postgres import PostgresSaver
 from langchain_openai import ChatOpenAI
+from langsmith import traceable
 from django.conf import settings
 from dotenv import load_dotenv
 
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+
+# LangSmith 配置
+LANGCHAIN_TRACING = os.getenv("LANGSMITH_TRACING", "false").lower() == "true"
+LANGCHAIN_API_KEY = os.getenv("LANGSMITH_API_KEY", "")
+LANGCHAIN_PROJECT = os.getenv("LANGSMITH_PROJECT", "kid_language")
+LANGCHAIN_ENDPOINT = os.getenv("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com")
+
+# 设置LangSmith环境变量（供LangChain使用）
+if LANGCHAIN_TRACING and LANGCHAIN_API_KEY:
+    os.environ["LANGCHAIN_TRACING_V2"] = "true"
+    os.environ["LANGCHAIN_API_KEY"] = LANGCHAIN_API_KEY
+    os.environ["LANGCHAIN_PROJECT"] = LANGCHAIN_PROJECT
+    os.environ["LANGCHAIN_ENDPOINT"] = LANGCHAIN_ENDPOINT
+    logger.info(f"LangSmith追踪已启用，项目: {LANGCHAIN_PROJECT}")
+else:
+    logger.info("LangSmith追踪未启用（未配置API_KEY或TRACING=false）")
 
 
 class AgentResponse(BaseModel):
@@ -42,6 +59,7 @@ class AgentResponse(BaseModel):
     )
 
 
+@traceable(name="build_static_prompt")
 def _build_static_prompt(
     island_type: str,
     system_prompt_1: Optional[str],
@@ -104,6 +122,7 @@ _current_context = {}
 def create_dynamic_prompt_factory():
     """创建动态提示词函数工厂"""
     @dynamic_prompt
+    @traceable(name="dynamic_system_prompt")
     def dynamic_system_prompt(request: ModelRequest) -> str:
         """
         动态系统提示词
@@ -174,6 +193,7 @@ def create_dynamic_prompt_factory():
     return dynamic_system_prompt
 
 
+@traceable(name="invoke_agent", run_type="chain")
 def invoke_agent(
     conversation_id: int,
     device_id: str,

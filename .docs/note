@@ -123,3 +123,7 @@ message＆words_used＆查询到的mood_id: 以sender=ai，把结果写入messag
 
 最后，我们通过MQTT返回这些字段
 conversation_id + object_identification + message + verb/noun/adjective/exclamation/discourse marker/adverb + mood_id
+
+
+
+

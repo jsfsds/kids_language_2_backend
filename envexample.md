@@ -23,3 +23,10 @@ SILICONFLOW_API_BASE=https://api.siliconflow.cn/v1
 
 # ==================== LangChain上下文存储 ====================
 DB_URI=postgresql://postgres:jsfsds1127@localhost:5432/kids_language_2?sslmode=disable
+
+
+# ==================== LangSmith监控 ====================
+LANGSMITH_API_KEY=xxx
+LANGSMITH_TRACING=true
+LANGSMITH_PROJECT=kid_language
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
