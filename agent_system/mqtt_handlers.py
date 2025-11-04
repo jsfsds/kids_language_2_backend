@@ -5,10 +5,12 @@ MQTT 消息处理器
 import json
 import logging
 from django.db import transaction
-from user_system.models import User, UserStudyPlan, UserOngoingPlan, Word, WordMeaning
+from django.utils import timezone
+from user_system.models import User, UserStudyPlan, UserOngoingPlan
 from .models import Conversation, LongTermMemory, PresetObjectIdentification, AgentSystemPrompt, AiMood, Message
 from .mqtt_client import mqtt_client
 from .agent_service import invoke_agent, AgentResponse
+from .agents.word_mastery_agent import invoke_word_mastery_agent
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +96,64 @@ def _send_agent_response(device_id, status, message, response_data=None):
         logger.error(f"发送Agent响应消息失败: {e}")
 
 
+def _send_user_response_data_preparation(device_id, status, message, agent_data=None, words_mastery=None):
+    """
+    发送用户响应数据处理完成的消息（接口II - 步骤1的数据准备）
+    
+    Args:
+        device_id: 设备ID
+        status: 状态码 ('success' 或 'error')
+        message: 响应消息
+        agent_data: 准备给agent的数据（仅在成功时包含）
+        words_mastery: 单词掌握度判断结果（仅在成功时包含）
+    """
+    response_topic = f"server/device/{device_id}/user_response/response"
+    response_payload = {
+        "status": status,
+        "message": message,
+        "device_id": device_id
+    }
+    
+    if agent_data:
+        response_payload["agent_data"] = agent_data
+    
+    if words_mastery:
+        response_payload["words_mastery"] = words_mastery
+    
+    try:
+        mqtt_client.publish(response_topic, response_payload, qos=1)
+        logger.info(f"已发送用户响应数据处理完成消息到 {response_topic}: {status}")
+    except Exception as e:
+        logger.error(f"发送用户响应数据处理完成消息失败: {e}")
+
+
+def _send_user_response_agent_response(device_id, status, message, response_data=None):
+    """
+    发送用户响应Agent生成结果的响应消息（接口II - 最终结果）
+    
+    Args:
+        device_id: 设备ID
+        status: 状态码 ('success' 或 'error')
+        message: 响应消息
+        response_data: Agent生成的结果数据（仅在成功时包含）
+    """
+    response_topic = f"server/device/{device_id}/user_response/agent_response"
+    response_payload = {
+        "status": status,
+        "message": message,
+        "device_id": device_id
+    }
+    
+    if response_data:
+        response_payload.update(response_data)
+    
+    try:
+        mqtt_client.publish(response_topic, response_payload, qos=1)
+        logger.info(f"已发送用户响应Agent响应消息到 {response_topic}: {status}")
+    except Exception as e:
+        logger.error(f"发送用户响应Agent响应消息失败: {e}")
+
+
 def _process_agent_response(
     agent_response: AgentResponse,
     conversation_id: int,
@@ -162,6 +222,7 @@ def _process_agent_response(
         logger.info(f"创建消息记录: message_id={message_obj.id}")
         
         # 4. 根据words_used、part_of_speech、chinese_translation查询词性
+        # 直接查询user_ongoing_plan表，匹配user_id + words + part_of_speech + chinese_translation
         # 词性映射：verb/noun/adjective/exclamation/discourse marker/adverb
         part_of_speech_map = {
             'verb': None,
@@ -178,34 +239,39 @@ def _process_agent_response(
             agent_response.chinese_translation
         ):
             try:
-                # 查询word表
-                word_obj = Word.objects.get(words=word)
-                # 查询word_meaning表，匹配part_of_speech和chinese_translation
-                meaning = WordMeaning.objects.filter(
-                    word=word_obj,
+                # 直接查询user_ongoing_plan表，匹配user_id + words + part_of_speech + chinese_translation
+                ongoing_word = UserOngoingPlan.objects.filter(
+                    user_id=user_id,
+                    words=word,
                     part_of_speech=pos,
                     chinese_translation=translation
                 ).first()
                 
-                if meaning:
+                if ongoing_word:
+                    # 构建包含单词和中文翻译的对象
+                    word_info = {
+                        "word": word,
+                        "chinese_translation": translation
+                    }
+                    
                     # 根据词性映射到对应的字段
                     pos_lower = pos.lower()
                     if 'verb' in pos_lower or pos_lower == 'v.' or pos_lower == 'v':
-                        part_of_speech_map['verb'] = word
+                        part_of_speech_map['verb'] = word_info
                     elif 'noun' in pos_lower or pos_lower == 'n.' or pos_lower == 'n':
-                        part_of_speech_map['noun'] = word
+                        part_of_speech_map['noun'] = word_info
                     elif 'adjective' in pos_lower or pos_lower == 'adj.' or pos_lower == 'adj' or pos_lower == 'a.':
-                        part_of_speech_map['adjective'] = word
+                        part_of_speech_map['adjective'] = word_info
                     elif 'adverb' in pos_lower or pos_lower == 'adv.' or pos_lower == 'adv':
-                        part_of_speech_map['adverb'] = word
+                        part_of_speech_map['adverb'] = word_info
                     elif 'interjection' in pos_lower or 'exclamation' in pos_lower or pos_lower == 'int.':
-                        part_of_speech_map['exclamation'] = word
+                        part_of_speech_map['exclamation'] = word_info
                     elif 'discourse' in pos_lower or 'marker' in pos_lower:
-                        part_of_speech_map['discourse marker'] = word
+                        part_of_speech_map['discourse marker'] = word_info
                     
                     logger.info(f"找到单词匹配: {word} ({pos}) - {translation}")
-            except Word.DoesNotExist:
-                logger.warning(f"未找到单词: {word}")
+                else:
+                    logger.warning(f"未在user_ongoing_plan中找到匹配的单词: {word} ({pos}) - {translation}")
             except Exception as e:
                 logger.error(f"查询单词词性时出错: {e}")
         
@@ -303,6 +369,98 @@ def _generate_learning_requirements(user_id):
     except Exception as e:
         logger.error(f"生成学习需求时出错: {e}")
         return "进行自然对话即可，无需针对性使用词汇。"
+
+
+def _generate_learning_requirements_for_user_response(user_id, failed_words_info):
+    """
+    为接口II生成学习需求字符串（考虑未pass的单词）
+    
+    Args:
+        user_id: 用户ID
+        failed_words_info: 未pass的单词信息列表，格式为：
+            [
+                {"word": "word", "part_of_speech": "noun", "chinese_translation": "翻译", "is_learned": False, "is_reviewed": False},
+                ...
+            ]
+        
+    Returns:
+        str: 学习需求字符串
+    """
+    try:
+        # 如果没有未pass的单词，使用接口I的生成逻辑
+        if not failed_words_info:
+            return _generate_learning_requirements(user_id)
+        
+        # 查询是否有激活的学习计划
+        activated_plan = UserStudyPlan.objects.filter(
+            user_id=user_id,
+            is_activated=True
+        ).first()
+        
+        if not activated_plan:
+            # 没有激活的学习计划，但仍然要针对未pass的单词
+            words_list = []
+            for word_info in failed_words_info:
+                words_list.append(f"{word_info['word']} ({word_info['part_of_speech']}) - {word_info['chinese_translation']}")
+            
+            # 先构建换行符，避免f-string中直接使用反斜杠
+            newline_indent = '\n  '
+            words_str = newline_indent.join(words_list)
+            
+            return f"""词汇状态：
+- 待学习：
+  {words_str}
+- 没有待复习的词语
+指令：在对话中自然融入上述词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出，同时必须包含对应的"part_of_speech"和"chinese_translation"字段。"""
+        
+        # 根据is_learned和is_reviewed状态分类
+        words_to_learn = []
+        words_to_review = []
+        
+        for word_info in failed_words_info:
+            word_str = f"{word_info['word']} ({word_info['part_of_speech']}) - {word_info['chinese_translation']}"
+            if not word_info['is_learned']:
+                words_to_learn.append(word_str)
+            elif not word_info['is_reviewed']:
+                words_to_review.append(word_str)
+        
+        # 格式化词汇信息
+        def format_words(words_list):
+            if not words_list:
+                return ""
+            return "\n  ".join(words_list)
+        
+        # 既有待学习词语，也有待复习词语
+        if words_to_learn and words_to_review:
+            return f"""词汇状态：
+- 待学习：
+  {format_words(words_to_learn)}
+- 待复习：
+  {format_words(words_to_review)}
+指令：在对话中自然融入上述词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出，同时必须包含对应的"part_of_speech"和"chinese_translation"字段。"""
+        
+        # 只有待学习词语，没有待复习词语
+        if words_to_learn and not words_to_review:
+            return f"""词汇状态：
+- 待学习：
+  {format_words(words_to_learn)}
+- 没有待复习的词语
+指令：在对话中自然融入上述词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出，同时必须包含对应的"part_of_speech"和"chinese_translation"字段。"""
+        
+        # 没有待学习词语，只有待复习词语
+        if not words_to_learn and words_to_review:
+            return f"""词汇状态：
+- 没有待学习的词语
+- 待复习：
+  {format_words(words_to_review)}
+指令：在对话中自然融入上述词汇。如强行融入会影响对话流畅度则跳过。使用的词汇需在回复末尾的"used_words"字段中列出，同时必须包含对应的"part_of_speech"和"chinese_translation"字段。"""
+        
+        # 全部掌握（理论上不应该到这里，因为failed_words_info不为空）
+        return _generate_learning_requirements(user_id)
+        
+    except Exception as e:
+        logger.error(f"生成用户响应学习需求时出错: {e}")
+        return _generate_learning_requirements(user_id)
 
 
 def handle_device_object_detected(topic, payload):
@@ -607,4 +765,330 @@ def handle_device_agent_type(topic, payload):
             _send_response(device_id, "error", f"处理消息时出错: {str(e)}")
         else:
             _send_response("unknown", "error", f"处理消息时出错: {str(e)}")
+
+
+def handle_device_user_response(topic, payload):
+    """
+    处理设备用户响应消息（接口II）
+    
+    主题: device/user_response
+    消息格式: {
+        "human_audio_message": "string",
+        "device_id": "string",
+        "conversation_id": int,
+        "verb": {"word": "string", "chinese_translation": "string"} | null,
+        "noun": {"word": "string", "chinese_translation": "string"} | null,
+        "adjective": {"word": "string", "chinese_translation": "string"} | null,
+        "exclamation": {"word": "string", "chinese_translation": "string"} | null,
+        "discourse_marker": {"word": "string", "chinese_translation": "string"} | null,
+        "adverb": {"word": "string", "chinese_translation": "string"} | null
+    }
+    """
+    device_id = None
+    conversation_id = None
+    
+    try:
+        # 解析 JSON 消息
+        data = json.loads(payload)
+        device_id = data.get('device_id')
+        conversation_id = data.get('conversation_id')
+        human_audio_message = data.get('human_audio_message', '')
+        words_info = {
+            'verb': data.get('verb'),
+            'noun': data.get('noun'),
+            'adjective': data.get('adjective'),
+            'exclamation': data.get('exclamation'),
+            'discourse_marker': data.get('discourse_marker'),
+            'adverb': data.get('adverb')
+        }
+        
+        if not device_id:
+            logger.error("收到 device/user_response 消息，但缺少 device_id")
+            _send_user_response_data_preparation("unknown", "error", "缺少 device_id 字段")
+            return
+        
+        if conversation_id is None:
+            logger.error(f"收到 device/user_response 消息，但缺少 conversation_id (device_id: {device_id})")
+            _send_user_response_data_preparation(device_id, "error", "缺少 conversation_id 字段")
+            return
+        
+        with transaction.atomic():
+            # 1. 根据device_id查询user
+            try:
+                user = User.objects.get(device_id=device_id)
+                user_id = user.id
+            except User.DoesNotExist:
+                logger.warning(f"收到 device/user_response 消息，但未找到绑定 device_id={device_id} 的用户")
+                _send_user_response_data_preparation(device_id, "error", f"未找到绑定 device_id={device_id} 的用户")
+                return
+            
+            # 2. 检查是否有单词需要判断（如果所有词性都是null，跳过小agent）
+            has_words = any(words_info.values())
+            
+            # 3. 调用小agent判断单词掌握度（如果有单词）
+            words_mastery_result = None
+            passed_words = []
+            failed_words_info = []
+            
+            if has_words:
+                try:
+                    logger.info("开始调用单词掌握度判断Agent...")
+                    mastery_response = invoke_word_mastery_agent(
+                        human_message=human_audio_message,
+                        words_info=words_info
+                    )
+                    
+                    # 转换为字典格式
+                    words_mastery_result = {
+                        'verb': mastery_response.verb,
+                        'noun': mastery_response.noun,
+                        'adjective': mastery_response.adjective,
+                        'exclamation': mastery_response.exclamation,
+                        'discourse_marker': mastery_response.discourse_marker,
+                        'adverb': mastery_response.adverb
+                    }
+                    
+                    logger.info(f"单词掌握度判断完成")
+                    
+                    # 4. 处理pass的单词，更新user_ongoing_plan表
+                    pos_mapping = {
+                        'verb': 'verb',
+                        'noun': 'noun',
+                        'adjective': 'adjective',
+                        'exclamation': 'exclamation',
+                        'discourse_marker': 'discourse marker',
+                        'adverb': 'adverb'
+                    }
+                    
+                    for pos_key, pos_value in pos_mapping.items():
+                        word_result = words_mastery_result.get(pos_key)
+                        if word_result and word_result.get('is_passed'):
+                            word = word_result['word']
+                            chinese_translation = word_result['chinese_translation']
+                            
+                            # 查询user_ongoing_plan
+                            try:
+                                ongoing_word = UserOngoingPlan.objects.get(
+                                    user_id=user_id,
+                                    words=word,
+                                    part_of_speech=pos_value,
+                                    chinese_translation=chinese_translation
+                                )
+                                
+                                # 如果is_learned已经是true且reviewed_typed=1，则设置reviewed_typed=2，is_reviewed=true
+                                if ongoing_word.is_learned and ongoing_word.reviewed_typed == 1:
+                                    ongoing_word.reviewed_typed = 2
+                                    ongoing_word.is_reviewed = True
+                                    ongoing_word.reviewed_time = timezone.now()
+                                    logger.info(f"单词 {word} 已学习且复习过1次，设置为复习2次")
+                                else:
+                                    # 设置is_learned=true，reviewed_typed=1
+                                    ongoing_word.is_learned = True
+                                    ongoing_word.learned_time = timezone.now()
+                                    ongoing_word.reviewed_typed = 1
+                                    logger.info(f"单词 {word} 标记为已学习，reviewed_typed=1")
+                                
+                                ongoing_word.save()
+                                passed_words.append({
+                                    'word': word,
+                                    'part_of_speech': pos_value,
+                                    'chinese_translation': chinese_translation
+                                })
+                            except UserOngoingPlan.DoesNotExist:
+                                logger.warning(f"未在user_ongoing_plan中找到单词: {word} ({pos_value}) - {chinese_translation}")
+                    
+                    # 收集未pass的单词信息
+                    for pos_key, pos_value in pos_mapping.items():
+                        word_result = words_mastery_result.get(pos_key)
+                        if word_result and not word_result.get('is_passed'):
+                            word = word_result['word']
+                            chinese_translation = word_result['chinese_translation']
+                            
+                            # 查询单词状态
+                            try:
+                                failed_word = UserOngoingPlan.objects.filter(
+                                    user_id=user_id,
+                                    words=word,
+                                    part_of_speech=pos_value,
+                                    chinese_translation=chinese_translation
+                                ).first()
+                                
+                                if failed_word:
+                                    failed_words_info.append({
+                                        'word': word,
+                                        'part_of_speech': pos_value,
+                                        'chinese_translation': chinese_translation,
+                                        'is_learned': failed_word.is_learned,
+                                        'is_reviewed': failed_word.is_reviewed
+                                    })
+                                else:
+                                    # 如果不在学习计划中，默认未学习
+                                    failed_words_info.append({
+                                        'word': word,
+                                        'part_of_speech': pos_value,
+                                        'chinese_translation': chinese_translation,
+                                        'is_learned': False,
+                                        'is_reviewed': False
+                                    })
+                            except Exception as e:
+                                logger.error(f"查询未pass单词状态时出错: {e}")
+                                
+                except Exception as e:
+                    logger.error(f"调用单词掌握度判断Agent时出错: {e}", exc_info=True)
+                    _send_user_response_data_preparation(device_id, "error", f"单词掌握度判断失败: {str(e)}")
+                    return
+            
+            # 5. 生成learning_requirements
+            learning_requirements = _generate_learning_requirements_for_user_response(
+                user_id=user_id,
+                failed_words_info=failed_words_info
+            )
+            logger.info(f"生成学习需求: {learning_requirements[:100]}...")
+            
+            # 6. 根据conversation_id查询conversations表
+            try:
+                conversation = Conversation.objects.get(id=conversation_id)
+                device_id_from_db = conversation.device_id
+                island_type = conversation.island_type
+                object_identification = conversation.object_identification
+                object_name = conversation.object_name
+            except Conversation.DoesNotExist:
+                logger.error(f"未找到conversation_id={conversation_id}的对话记录")
+                _send_user_response_data_preparation(device_id, "error", f"未找到conversation_id={conversation_id}的对话记录")
+                return
+            
+            # 7. 根据island_type查询agent_system_prompt
+            system_prompt_1 = None
+            system_prompt_2 = None
+            system_prompt_3 = None
+            system_prompt_4 = None
+            
+            try:
+                prompt_config = AgentSystemPrompt.objects.get(island_type=island_type)
+                system_prompt_1 = prompt_config.system_prompt_1
+                system_prompt_2 = prompt_config.system_prompt_2
+                system_prompt_3 = prompt_config.system_prompt_3
+                system_prompt_4 = prompt_config.system_prompt_4
+                logger.info(f"找到系统提示词配置: island_type={island_type}")
+            except AgentSystemPrompt.DoesNotExist:
+                logger.warning(f"未找到系统提示词配置: island_type={island_type}")
+            
+            # 8. 查询long_term_memory
+            conversation_num = 1
+            last_conversation_summary = None
+            
+            try:
+                memory = LongTermMemory.objects.get(
+                    user_id=user_id,
+                    device_id=device_id_from_db,
+                    island_type=island_type,
+                    object_name=object_name
+                )
+                conversation_num = memory.conversation_num
+                last_conversation_summary = memory.last_conversation_summary
+                logger.info(f"找到长期记忆: conversation_num={conversation_num}")
+            except LongTermMemory.DoesNotExist:
+                logger.warning(f"未找到长期记忆记录")
+            
+            # 9. 准备给agent的数据
+            agent_data = {
+                "conversation_id": conversation_id,
+                "device_id": device_id_from_db,
+                "island_type": island_type,
+                "object_identification": object_identification,
+                "object_name": object_name,
+                "learning_requirements": learning_requirements,
+                "system_prompt_1": system_prompt_1,
+                "system_prompt_2": system_prompt_2,
+                "system_prompt_3": system_prompt_3,
+                "system_prompt_4": system_prompt_4,
+                "conversation_num": conversation_num,
+                "last_conversation_summary": last_conversation_summary,
+                "is_first_talk": False
+            }
+            
+            # 10. 发送数据处理完成响应（步骤1）
+            _send_user_response_data_preparation(
+                device_id_from_db,
+                "success",
+                "用户响应处理成功，数据已准备完成",
+                agent_data,
+                words_mastery_result
+            )
+            
+            logger.info(f"用户响应处理完成: conversation_id={conversation_id}")
+            
+            # 11. 步骤2和3：调用主Agent并处理结果
+            try:
+                logger.info("开始调用主Agent生成回复...")
+                agent_response = invoke_agent(
+                    conversation_id=conversation_id,
+                    device_id=device_id_from_db,
+                    island_type=island_type,
+                    object_identification=object_identification,
+                    object_name=object_name,
+                    learning_requirements=learning_requirements,
+                    system_prompt_1=system_prompt_1,
+                    system_prompt_2=system_prompt_2,
+                    system_prompt_3=system_prompt_3,
+                    system_prompt_4=system_prompt_4,
+                    conversation_num=conversation_num,
+                    last_conversation_summary=last_conversation_summary,
+                    is_first_talk=False  # 接口II不是第一次对话
+                )
+                
+                logger.info(f"Agent生成回复成功: {agent_response.message[:50]}...")
+                
+                # 处理Agent生成的结果
+                response_data = _process_agent_response(
+                    agent_response=agent_response,
+                    conversation_id=conversation_id,
+                    user_id=user_id,
+                    device_id=device_id_from_db,
+                    island_type=island_type,
+                    object_name=object_name
+                )
+                
+                # 保存用户消息到messages表
+                Message.objects.create(
+                    user_id=user_id,
+                    device_id=device_id_from_db,
+                    conversation_id=conversation_id,
+                    sender='human',
+                    message=human_audio_message,
+                    words_used=None,
+                    mood_id=None
+                )
+                
+                # 发送Agent响应消息
+                _send_user_response_agent_response(
+                    device_id_from_db,
+                    "success",
+                    "Agent生成回复成功",
+                    response_data
+                )
+                
+                logger.info(f"用户响应Agent处理完成: conversation_id={conversation_id}")
+                
+            except Exception as e:
+                logger.error(f"调用Agent或处理结果时出错: {e}", exc_info=True)
+                _send_user_response_agent_response(
+                    device_id_from_db,
+                    "error",
+                    f"Agent处理失败: {str(e)}",
+                    None
+                )
+            
+    except json.JSONDecodeError as e:
+        logger.error(f"解析 device/user_response 消息 JSON 失败: {e}, 原始消息: {payload}")
+        if device_id:
+            _send_user_response_data_preparation(device_id, "error", f"JSON 解析失败: {str(e)}")
+        else:
+            _send_user_response_data_preparation("unknown", "error", f"JSON 解析失败: {str(e)}")
+    except Exception as e:
+        logger.error(f"处理 device/user_response 消息时出错: {e}", exc_info=True)
+        if device_id:
+            _send_user_response_data_preparation(device_id, "error", f"处理消息时出错: {str(e)}")
+        else:
+            _send_user_response_data_preparation("unknown", "error", f"处理消息时出错: {str(e)}")
 

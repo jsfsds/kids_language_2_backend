@@ -186,12 +186,30 @@
     "conversation_id": 1,
     "object_identification": "string",
     "message": "AI生成的英文对话文本",
-    "verb": "word" | null,
-    "noun": "word" | null,
-    "adjective": "word" | null,
-    "exclamation": "word" | null,
-    "discourse_marker": "word" | null,
-    "adverb": "word" | null,
+    "verb": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "noun": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "adjective": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "exclamation": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "discourse_marker": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "adverb": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
     "mood_id": 1
 }
 ```
@@ -211,19 +229,21 @@
   - 如果数据库中已有，则使用已有的身份
   - 如果数据库中没有，则由Agent根据物体特点和岛屿类型创造性地赋予
 - `message`: Agent生成的英文对话文本，用于与儿童交互
-- `verb`: 使用的动词单词（如果有且词性匹配），否则为 `null`
-- `noun`: 使用的名词单词（如果有且词性匹配），否则为 `null`
-- `adjective`: 使用的形容词单词（如果有且词性匹配），否则为 `null`
-- `exclamation`: 使用的感叹词单词（如果有且词性匹配），否则为 `null`
-- `discourse_marker`: 使用的语篇标记词（如果有且词性匹配），否则为 `null`
-- `adverb`: 使用的副词单词（如果有且词性匹配），否则为 `null`
+- `verb`: 使用的动词单词信息对象，包含 `word`（单词）和 `chinese_translation`（中文翻译）。如果没有匹配的动词，则为 `null`
+- `noun`: 使用的名词单词信息对象，包含 `word`（单词）和 `chinese_translation`（中文翻译）。如果没有匹配的名词，则为 `null`
+- `adjective`: 使用的形容词单词信息对象，包含 `word`（单词）和 `chinese_translation`（中文翻译）。如果没有匹配的形容词，则为 `null`
+- `exclamation`: 使用的感叹词单词信息对象，包含 `word`（单词）和 `chinese_translation`（中文翻译）。如果没有匹配的感叹词，则为 `null`
+- `discourse_marker`: 使用的语篇标记词信息对象，包含 `word`（单词）和 `chinese_translation`（中文翻译）。如果没有匹配的语篇标记词，则为 `null`
+- `adverb`: 使用的副词单词信息对象，包含 `word`（单词）和 `chinese_translation`（中文翻译）。如果没有匹配的副词，则为 `null`
 - `mood_id`: AI心情的ID（对应 `ai_mood` 表中的id）
 
 **词性字段说明：**
-- 词性字段（`verb`、`noun`、`adjective`、`exclamation`、`discourse_marker`、`adverb`）会根据Agent返回的 `words_used`、`part_of_speech` 和 `chinese_translation` 在数据库中查询匹配
-- 只有找到完全匹配的记录（单词、词性、中文翻译都一致）时，才会将单词写入对应的词性字段
-- 如果未找到匹配或单词不在学习计划中，对应字段为 `null`
+- 词性字段（`verb`、`noun`、`adjective`、`exclamation`、`discourse_marker`、`adverb`）会根据Agent返回的 `words_used`、`part_of_speech` 和 `chinese_translation` 在 `user_ongoing_plan` 表中查询匹配
+- 查询条件：`user_id` + `words` + `part_of_speech` + `chinese_translation` 必须完全匹配
+- 只有找到完全匹配的记录（用户ID、单词、词性、中文翻译都一致）时，才会将单词信息（包含单词和中文翻译）写入对应的词性字段
+- 如果未找到匹配或单词不在用户的学习计划中，对应字段为 `null`
 - 一个单词只会映射到一个词性字段（根据词性优先级）
+- 每个词性字段返回的对象结构：`{"word": "单词", "chinese_translation": "中文翻译"}`
 
 **响应状态码说明：**
 - `success`: Agent生成和处理成功
@@ -239,7 +259,8 @@
    - 更新 `conversations` 和 `long_term_memory` 表中的 `object_identification`（如果Agent生成了新身份）
    - 查询 `ai_mood` 表获取心情ID
    - 将消息写入 `messages` 表（`sender='ai'`）
-   - 根据 `words_used`、`part_of_speech`、`chinese_translation` 查询词性并映射到对应字段
+   - 根据 `words_used`、`part_of_speech`、`chinese_translation` 在 `user_ongoing_plan` 表中查询匹配（匹配条件：`user_id` + `words` + `part_of_speech` + `chinese_translation`）
+   - 将匹配的单词信息（包含单词和中文翻译）映射到对应的词性字段
    - 发送MQTT响应消息
 
 **日志输出：**
@@ -257,3 +278,238 @@
 
 ---
 
+### 4. 用户响应触发对话（接口II）
+
+**主题：** `device/user_response`
+
+**消息方向：** 硬件设备 → 服务器
+
+**消息格式（JSON）：**
+```json
+{
+    "human_audio_message": "string",
+    "device_id": "string",
+    "conversation_id": int,
+    "verb": {
+        "word": "string",
+        "chinese_translation": "string"
+    } | null,
+    "noun": {
+        "word": "string",
+        "chinese_translation": "string"
+    } | null,
+    "adjective": {
+        "word": "string",
+        "chinese_translation": "string"
+    } | null,
+    "exclamation": {
+        "word": "string",
+        "chinese_translation": "string"
+    } | null,
+    "discourse_marker": {
+        "word": "string",
+        "chinese_translation": "string"
+    } | null,
+    "adverb": {
+        "word": "string",
+        "chinese_translation": "string"
+    } | null
+}
+```
+
+**处理逻辑：**
+
+1. **步骤1：单词掌握度判断**
+   - 如果所有词性字段都是 `null`，跳过单词掌握度判断，直接进入下一步
+   - 如果有单词需要判断，调用单词掌握度判断Agent（`word_mastery_agent`）
+   - Agent返回每个单词的 `is_passed` 状态（true/false）
+
+2. **步骤2：更新学习状态**
+   - 对于 `is_passed=true` 的单词：
+     - 查询 `user_ongoing_plan` 表
+     - 如果 `is_learned=true` 且 `reviewed_typed=1`：设置 `reviewed_typed=2`，`is_reviewed=true`
+     - 否则：设置 `is_learned=true`，`reviewed_typed=1`，记录 `learned_time`
+   - 对于 `is_passed=false` 的单词：查询状态但不更新，用于后续生成学习需求
+
+3. **步骤3：生成学习需求**
+   - 如果存在未pass的单词：根据 `is_learned` 和 `is_reviewed` 状态分类为待学习/待复习
+   - 如果所有单词都pass或没有单词：使用接口I的learning_requirements生成逻辑
+
+4. **步骤4：查询对话上下文**
+   - 根据 `conversation_id` 查询 `conversations` 表，获取 `device_id`、`island_type`、`object_identification`、`object_name`
+   - 根据 `island_type` 查询 `agent_system_prompt` 表，获取系统提示词
+   - 根据 `user_id` + `device_id` + `object_name` + `island_type` 查询 `long_term_memory` 表，获取 `conversation_num` 和 `last_conversation_summary`
+   - 设置 `is_first_talk=False`
+
+5. **步骤5：调用主Agent生成回复**
+   - 调用 `agent_service.py` 中的 `invoke_agent` 函数
+   - 处理Agent返回结果（同接口I）
+   - 保存用户消息到 `messages` 表（`sender='human'`）
+
+**响应主题1：** `server/device/{device_id}/user_response/response`（数据处理完成）
+
+**响应消息格式（JSON）：**
+
+成功响应：
+```json
+{
+    "status": "success",
+    "message": "用户响应处理成功，数据已准备完成",
+    "device_id": "string",
+    "agent_data": {
+        "conversation_id": int,
+        "device_id": "string",
+        "island_type": "string",
+        "object_identification": "string" | null,
+        "object_name": "string",
+        "learning_requirements": "string",
+        "system_prompt_1": "string" | null,
+        "system_prompt_2": "string" | null,
+        "system_prompt_3": "string" | null,
+        "system_prompt_4": "string" | null,
+        "conversation_num": int,
+        "last_conversation_summary": "string" | null,
+        "is_first_talk": false
+    },
+    "words_mastery": {
+        "verb": {
+            "word": "string",
+            "chinese_translation": "string",
+            "is_passed": true | false
+        } | null,
+        "noun": {
+            "word": "string",
+            "chinese_translation": "string",
+            "is_passed": true | false
+        } | null,
+        "adjective": {
+            "word": "string",
+            "chinese_translation": "string",
+            "is_passed": true | false
+        } | null,
+        "exclamation": {
+            "word": "string",
+            "chinese_translation": "string",
+            "is_passed": true | false
+        } | null,
+        "discourse_marker": {
+            "word": "string",
+            "chinese_translation": "string",
+            "is_passed": true | false
+        } | null,
+        "adverb": {
+            "word": "string",
+            "chinese_translation": "string",
+            "is_passed": true | false
+        } | null
+    } | null
+}
+```
+
+错误响应：
+```json
+{
+    "status": "error",
+    "message": "错误描述信息",
+    "device_id": "string"
+}
+```
+
+**响应主题2：** `server/device/{device_id}/user_response/agent_response`（Agent生成结果）
+
+**响应消息格式（JSON）：**
+
+成功响应：
+```json
+{
+    "status": "success",
+    "message": "Agent生成回复成功",
+    "device_id": "string",
+    "conversation_id": int,
+    "object_identification": "string",
+    "message": "AI生成的英文对话文本",
+    "verb": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "noun": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "adjective": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "exclamation": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "discourse_marker": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "adverb": {
+        "word": "word",
+        "chinese_translation": "中文翻译"
+    } | null,
+    "mood_id": int
+}
+```
+
+错误响应：
+```json
+{
+    "status": "error",
+    "message": "错误描述信息",
+    "device_id": "string"
+}
+```
+
+**响应字段说明：**
+
+第一个响应（数据处理完成）：
+- `agent_data`: 准备给主Agent的数据（格式同接口I）
+- `words_mastery`: 单词掌握度判断结果
+  - 每个词性字段包含 `word`、`chinese_translation` 和 `is_passed`（布尔值）
+  - 如果没有单词需要判断，该字段为 `null`
+
+第二个响应（Agent生成结果）：
+- 格式和字段说明同接口I的最终响应
+
+**单词掌握度判断说明：**
+- 使用独立的单词掌握度判断Agent（`word_mastery_agent`）
+- Agent分析用户的语音文本消息，判断是否掌握了指定单词
+- `is_passed=true` 表示掌握，`is_passed=false` 表示未掌握
+- 判断标准：儿童是否正确使用单词、表达是否清晰、使用场景是否恰当
+
+**学习状态更新说明：**
+- 对于 `is_passed=true` 的单词：
+  - 如果之前 `is_learned=false`：设置为 `is_learned=true`，`reviewed_typed=1`
+  - 如果之前 `is_learned=true` 且 `reviewed_typed=1`：设置为 `reviewed_typed=2`，`is_reviewed=true`
+- 未pass的单词不更新状态，但会用于生成后续的学习需求
+
+**学习需求生成说明：**
+- 如果存在未pass的单词：根据单词的 `is_learned` 和 `is_reviewed` 状态，分类为待学习或待复习
+- 如果所有单词都pass或没有单词：使用接口I的生成逻辑（查询用户学习计划）
+
+**响应状态码说明：**
+- `success`: 处理成功
+- `error`: 处理失败（可能的原因：缺少字段、用户不存在、conversation不存在、Agent调用失败等）
+
+**日志输出：**
+- 成功：`用户响应处理完成: conversation_id={conversation_id}`
+- 失败：`处理 device/user_response 消息时出错: {错误信息}`
+
+**说明：**
+- QoS 级别：1（至少送达一次）
+- 该主题在 Django 应用启动时自动订阅
+- 消息处理使用数据库事务，确保数据一致性
+- **硬件设备需要订阅两个响应主题**：
+  - `server/device/{device_id}/user_response/response`：接收数据处理完成结果和单词掌握度判断
+  - `server/device/{device_id}/user_response/agent_response`：接收Agent生成的最终回复
+- 响应消息的 QoS 级别为 1，确保设备能收到响应
+- 主Agent使用PostgreSQL作为checkpointer，保持对话上下文记忆
+- `is_first_talk` 始终为 `false`（接口II不是第一次对话）
+- 用户消息会保存到 `messages` 表（`sender='human'`）
+
+---
