@@ -58,7 +58,9 @@ def register(request):
             "message": "注册成功",
             "user": {
                 "id": str(user.id),
-                "username": user.username
+                "username": user.username,
+                "device_id": user.device_id or None,
+                "island_type": user.island_type or None
             },
             "tokens": {
                 "access": str(refresh.access_token),
@@ -111,7 +113,9 @@ def login(request):
                     "message": "登录成功",
                     "user": {
                         "id": str(user.id),
-                        "username": user.username
+                        "username": user.username,
+                        "device_id": user.device_id or None,
+                        "island_type": user.island_type or None
                     },
                     "tokens": {
                         "access": str(refresh.access_token),
@@ -128,6 +132,31 @@ def login(request):
             }, status=status.HTTP_401_UNAUTHORIZED)
     
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_current_user(request):
+    """
+    获取当前用户信息
+    
+    需要 Bearer Token 认证
+    
+    成功响应:
+    {
+        "id": "uuid",
+        "username": "string",
+        "device_id": "string" | null,
+        "island_type": "string" | null
+    }
+    """
+    user = request.user
+    return Response({
+        "id": str(user.id),
+        "username": user.username,
+        "device_id": user.device_id or None,
+        "island_type": user.island_type or None
+    }, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])

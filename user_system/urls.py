@@ -12,6 +12,7 @@ urlpatterns = [
     path("auth/register/", views.register, name="register"),
     path("auth/login/", views.login, name="login"),
     path("auth/logout/", views.logout, name="logout"),
+    path("auth/me/", views.get_current_user, name="get_current_user"),
     
     # 用户相关
     path("device/bind/", views.bind_device, name="bind_device"),

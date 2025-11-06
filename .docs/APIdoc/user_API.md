@@ -23,7 +23,9 @@
     "message": "注册成功",
     "user": {
         "id": "uuid",
-        "username": "string"
+        "username": "string",
+        "device_id": "string" | null,
+        "island_type": "string" | null
     },
     "tokens": {
         "access": "string",
@@ -31,6 +33,10 @@
     }
 }
 ```
+
+**响应字段说明：**
+- `user.device_id`: 设备ID，如果用户未绑定设备则为 `null`
+- `user.island_type`: 岛屿类型，如果未设置则为 `null`
 
 **错误响应：**
 - `400 Bad Request`: 密码不一致、密码格式不符合要求、用户名已存在等
@@ -58,7 +64,9 @@
     "message": "登录成功",
     "user": {
         "id": "uuid",
-        "username": "string"
+        "username": "string",
+        "device_id": "string" | null,
+        "island_type": "string" | null
     },
     "tokens": {
         "access": "string",
@@ -66,6 +74,10 @@
     }
 }
 ```
+
+**响应字段说明：**
+- `user.device_id`: 设备ID，如果用户未绑定设备则为 `null`
+- `user.island_type`: 岛屿类型，如果未设置则为 `null`
 
 **错误响应：**
 - `400 Bad Request`: 请求参数错误
@@ -143,9 +155,45 @@ Authorization: Bearer <access_token>
 
 ---
 
+### 5. 获取当前用户信息
+
+**接口地址：** `GET /api/user/auth/me/`
+
+**请求头：**
+```
+Authorization: Bearer <access_token>
+```
+
+**响应示例：**
+```json
+{
+    "id": "uuid",
+    "username": "string",
+    "device_id": "string" | null,
+    "island_type": "string" | null
+}
+```
+
+**错误响应：**
+- `401 Unauthorized`: 未提供认证token或token无效
+- `200 OK`: 获取成功
+
+**响应字段说明：**
+- `id`: 用户ID（UUID格式）
+- `username`: 用户名
+- `device_id`: 设备ID，如果用户未绑定设备则为 `null`
+- `island_type`: 岛屿类型，如果未设置则为 `null`
+
+**说明：**
+- 需要有效的 access_token 进行认证
+- 返回当前登录用户的基本信息
+- 可用于前端获取用户状态和显示用户信息
+
+---
+
 ## 用户相关 API
 
-### 5. 绑定设备ID
+### 6. 绑定设备ID
 
 **接口地址：** `POST /api/user/device/bind/`
 
@@ -187,7 +235,7 @@ Authorization: Bearer <access_token>
 
 ## 字典相关 API
 
-### 6. 获取所有字典列表
+### 7. 获取所有字典列表
 
 **接口地址：** `GET /api/user/dictionaries/`
 
@@ -230,7 +278,7 @@ Authorization: Bearer <access_token>
 
 ---
 
-### 7. 获取字典单词详情
+### 8. 获取字典单词详情
 
 **接口地址：** `GET /api/user/dictionaries/{dict_id}/words/`
 
@@ -288,7 +336,7 @@ Authorization: Bearer <access_token>
 
 ## 学习计划相关 API
 
-### 8. 选择/切换学习计划
+### 9. 选择/切换学习计划
 
 **接口地址：** `PUT /api/user/study-plan/select/`
 
@@ -340,7 +388,7 @@ Authorization: Bearer <access_token>
 
 ---
 
-### 9. 删除学习计划
+### 10. 删除学习计划
 
 **接口地址：** `PUT /api/user/study-plan/delete/`
 
@@ -377,7 +425,7 @@ Authorization: Bearer <access_token>
 
 ---
 
-### 10. 查看学习计划进度
+### 11. 查看学习计划进度
 
 **接口地址：** `GET /api/user/study-plan/progress/?plan_id={plan_id}`
 
