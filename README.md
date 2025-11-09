@@ -316,6 +316,46 @@ kids_language_2/
 - **pydantic** - 数据验证
 - **LangSmith** - LangChain 监控（可选）
 
+## 🧪 MQTT 测试工具
+
+### WebSocket 连接测试
+
+EMQX 支持 WebSocket 连接，你可以使用以下工具在浏览器中测试 MQTT 连接：
+
+1. **MQTT.js + 浏览器控制台**
+   ```javascript
+   // 在浏览器控制台中运行
+   const mqtt = require('mqtt');
+   const client = mqtt.connect('ws://localhost:8083/mqtt');
+   
+   client.on('connect', () => {
+     console.log('已连接到 EMQX');
+     client.subscribe('device/object_detected');
+   });
+   
+   client.on('message', (topic, message) => {
+     console.log('收到消息:', topic, message.toString());
+   });
+   ```
+
+2. **在线 MQTT 客户端工具**
+   - [MQTTX Web](https://mqttx.app/web) - 浏览器版 MQTT 客户端
+   - [HiveMQ WebSocket Client](http://www.hivemq.com/demos/websocket-client/)
+   
+   连接配置：
+   - **Broker URL**: `ws://localhost:8083/mqtt`（非SSL）或 `wss://localhost:8084/mqtt`（SSL）
+   - **Client ID**: 任意唯一标识符
+   - **Username/Password**: 如果EMQX设置了认证，填写相应信息
+
+3. **测试主题**
+   - 订阅主题: `server/device/{device_id}/object_detected/response`
+   - 发布主题: `device/object_detected`
+   - 消息格式: `{"device_id": "test_device", "object_name": "apple"}`
+
+### 后端 MQTT 连接
+
+后端服务使用 TCP 连接（端口 1883），这是服务器端的标准做法，无需修改。WebSocket 主要用于前端和测试场景。
+
 ## 🔧 常见问题
 
 ### 1. MQTT 连接失败

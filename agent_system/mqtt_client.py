@@ -59,7 +59,9 @@ class MQTTClient:
             logger.info(f"MQTT 客户端已连接到 {settings.MQTT_BROKER_HOST}:{settings.MQTT_BROKER_PORT}")
             
             # 连接成功后，重新订阅所有已注册的主题
-            for topic, callback in self._topic_handlers.items():
+            # 使用 list() 创建副本，避免在迭代时字典被修改导致 RuntimeError
+            topics_to_subscribe = list(self._topic_handlers.items())
+            for topic, callback in topics_to_subscribe:
                 try:
                     result = self._client.subscribe(topic, qos=1)
                     if result[0] == mqtt.MQTT_ERR_SUCCESS:
@@ -89,13 +91,15 @@ class MQTTClient:
                 handler(topic, payload)
             else:
                 # 尝试通配符匹配
-                for pattern, handler_func in self._topic_handlers.items():
+                # 使用 list() 创建副本，避免在迭代时字典被修改
+                handlers_to_check = list(self._topic_handlers.items())
+                for pattern, handler_func in handlers_to_check:
                     if self._topic_matches(pattern, topic):
                         handler_func(topic, payload)
                         return
                 logger.debug(f"未找到主题 {topic} 的处理函数")
         except Exception as e:
-            logger.error(f"处理 MQTT 消息时出错: {e}")
+            logger.error(f"处理 MQTT 消息时出错: {e}", exc_info=True)
     
     def _topic_matches(self, pattern, topic):
         """检查主题是否匹配模式（支持 + 和 # 通配符）"""

@@ -427,7 +427,7 @@ Authorization: Bearer <access_token>
 
 ### 11. 查看学习计划进度
 
-**接口地址：** `GET /api/user/study-plan/progress/?plan_id={plan_id}`
+ **接口地址：** `GET /api/user/study-plan/progress/?plan_id={plan_id}`
 
 **请求头：**
 ```
