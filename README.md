@@ -233,6 +233,8 @@ CREATE DATABASE kids_language_db;
 
 ### 6. 启动服务
 
+#### 开发环境
+
 1. **启动开发服务器**
    ```bash
    python manage.py runserver
@@ -247,6 +249,74 @@ CREATE DATABASE kids_language_db;
    - 查看控制台日志，确认 MQTT 客户端已连接
    - 日志应显示: `MQTT 客户端已连接到 localhost:1883`
    - 日志应显示: `Agent System 应用已初始化，MQTT 主题订阅完成`
+
+#### 生产环境（使用 Gunicorn）
+
+1. **使用配置文件启动（推荐）**
+   ```bash
+   gunicorn -c kids_language_2/gunicorn_config.py kids_language_2.wsgi:application
+   ```
+
+2. **使用命令行参数启动**
+   ```bash
+   gunicorn kids_language_2.wsgi:application \
+     --bind 0.0.0.0:8000 \
+     --workers 4 \
+     --timeout 120 \
+     --access-logfile - \
+     --error-logfile - \
+     --log-level info
+   ```
+
+3. **使用环境变量配置（可选）**
+   
+   在 `.env` 文件中添加以下配置：
+   ```env
+   # ==================== Gunicorn 配置 ====================
+   GUNICORN_BIND=0.0.0.0:8000
+   GUNICORN_WORKERS=4
+   GUNICORN_WORKER_CLASS=sync
+   GUNICORN_TIMEOUT=120
+   GUNICORN_KEEPALIVE=5
+   GUNICORN_LOG_LEVEL=info
+   GUNICORN_MAX_REQUESTS=1000
+   GUNICORN_GRACEFUL_TIMEOUT=30
+   ```
+
+4. **使用 systemd 管理服务（Linux）**
+   
+   创建 `/etc/systemd/system/kids_language.service`：
+   ```ini
+   [Unit]
+   Description=Kids Language Gunicorn daemon
+   After=network.target
+
+   [Service]
+   User=your_user
+   Group=your_group
+   WorkingDirectory=/path/to/kids_language_2
+   Environment="PATH=/path/to/venv/bin"
+   ExecStart=/path/to/venv/bin/gunicorn \
+     -c kids_language_2/gunicorn_config.py \
+     kids_language_2.wsgi:application
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   
+   然后启动服务：
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl start kids_language
+   sudo systemctl enable kids_language
+   ```
+
+5. **生产环境注意事项**
+   - 确保 `DEBUG=False` 在 `.env` 文件中
+   - 设置强密码的 `SECRET_KEY`
+   - 配置正确的 `ALLOWED_HOSTS`（包含服务器域名或IP）
+   - 建议使用 Nginx 作为反向代理
+   - 确保 MQTT Broker 和 PostgreSQL 服务正常运行
 
 ## 📚 API 文档
 

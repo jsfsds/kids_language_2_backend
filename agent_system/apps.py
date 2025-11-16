@@ -24,14 +24,20 @@ class AgentSystemConfig(AppConfig):
         # 只在主进程中初始化（Django开发服务器会启动两个进程）
         # RUN_MAIN='true' 表示这是主进程（处理请求的进程）
         # 重载进程的 RUN_MAIN 为 None，主进程的 RUN_MAIN 为 'true'
+        # 在 gunicorn 等生产环境中，RUN_MAIN 不存在，应该允许初始化
         run_main = os.environ.get('RUN_MAIN')
         
         # 如果是在开发服务器环境中，只允许主进程初始化
-        # 如果 RUN_MAIN 不是 'true'，说明是重载进程或其他情况，跳过
-        if run_main != 'true':
-            # 开发服务器的重载进程或首次启动时的重载进程
+        # 如果 RUN_MAIN 不是 'true' 且存在（说明是重载进程），跳过
+        # 如果 RUN_MAIN 不存在（gunicorn 等生产环境），允许初始化
+        if run_main is not None and run_main != 'true':
+            # 开发服务器的重载进程
             logger.debug(f"跳过非主进程初始化 (RUN_MAIN={run_main})")
             return
+        
+        # 记录初始化开始（用于调试）
+        process_id = os.getpid()
+        logger.info(f"开始初始化 Agent System 应用 (进程ID: {process_id}, RUN_MAIN={run_main})")
         
         try:
             from .mqtt_client import mqtt_client
@@ -44,10 +50,11 @@ class AgentSystemConfig(AppConfig):
             
             # 连接 MQTT Broker
             try:
+                logger.info(f"正在连接 MQTT Broker ({os.getenv('MQTT_BROKER_HOST', 'localhost')}:{os.getenv('MQTT_BROKER_PORT', '1883')})...")
                 mqtt_client.connect()
-                logger.info("MQTT 客户端连接成功")
+                logger.info("MQTT 客户端连接请求已发送（连接是异步的，可能需要几秒钟建立）")
             except Exception as e:
-                logger.error(f"MQTT 客户端连接失败: {e}")
+                logger.error(f"MQTT 客户端连接失败: {e}", exc_info=True)
                 return
             
             # 订阅主题并注册处理函数

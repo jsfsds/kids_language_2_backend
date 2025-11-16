@@ -5,6 +5,8 @@ django-cors-headers==4.6.0
 
 # PostgreSQL
 psycopg2-binary==2.9.10
+psycopg[binary]
+psycopg-pool
 
 # LangChain v1.0 生态
 langchain==1.0.2
@@ -34,3 +36,6 @@ flake8==7.1.1
 
 # MQTT物联网开发
 paho-mqtt==2.1.0
+
+# 生产环境 WSGI 服务器
+gunicorn==21.2.0
