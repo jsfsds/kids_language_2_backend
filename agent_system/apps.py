@@ -24,16 +24,29 @@ class AgentSystemConfig(AppConfig):
         # 只在主进程中初始化（Django开发服务器会启动两个进程）
         # RUN_MAIN='true' 表示这是主进程（处理请求的进程）
         # 重载进程的 RUN_MAIN 为 None，主进程的 RUN_MAIN 为 'true'
-        # 在 gunicorn 等生产环境中，RUN_MAIN 不存在，应该允许初始化
+        # 在 gunicorn 等生产环境中，RUN_MAIN 不存在（None），应该允许初始化
         run_main = os.environ.get('RUN_MAIN')
         
         # 如果是在开发服务器环境中，只允许主进程初始化
-        # 如果 RUN_MAIN 不是 'true' 且存在（说明是重载进程），跳过
-        # 如果 RUN_MAIN 不存在（gunicorn 等生产环境），允许初始化
+        # 如果 RUN_MAIN 存在但不是 'true'（说明是重载进程），跳过
+        # 如果 RUN_MAIN 不存在（None，gunicorn 等生产环境），允许初始化
+        # 如果 RUN_MAIN == 'true'（开发服务器主进程），允许初始化
         if run_main is not None and run_main != 'true':
-            # 开发服务器的重载进程
+            # 开发服务器的重载进程（RUN_MAIN 存在但不是 'true'）
             logger.debug(f"跳过非主进程初始化 (RUN_MAIN={run_main})")
             return
+        
+        # 如果 RUN_MAIN 是 None（生产环境）或 'true'（开发服务器主进程），继续初始化
+        # 但需要额外检查：在开发环境中，如果 RUN_MAIN 是 None，说明是重载进程，应该跳过
+        if run_main is None:
+            # 检查是否在开发服务器环境中（通过检查是否有 runserver 命令）
+            # 更可靠的方式：检查 sys.argv 中是否有 runserver
+            import sys
+            if 'runserver' in ' '.join(sys.argv):
+                # 这是开发服务器的重载进程（RUN_MAIN=None 且是 runserver 命令）
+                logger.debug(f"跳过开发服务器重载进程初始化 (RUN_MAIN={run_main}, 命令: {' '.join(sys.argv)})")
+                return
+            # 否则是生产环境（gunicorn 等），允许初始化
         
         # 记录初始化开始（用于调试）
         process_id = os.getpid()

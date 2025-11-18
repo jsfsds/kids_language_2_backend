@@ -495,3 +495,36 @@ Authorization: Bearer <access_token>
 
 ---
 
+### 12. 更新学习进度百分比
+
+**接口地址：** `POST /api/user/study-plan/update-percentage/`
+
+**请求头：**
+```
+Authorization: Bearer <access_token>
+```
+
+**请求体：** 无
+
+**响应示例：**
+```json
+{
+    "message": "学习进度已更新",
+    "updated_plans": 2
+}
+```
+
+**错误响应：**
+- `401 Unauthorized`: 未提供认证token或token无效
+- `500 Internal Server Error`: 更新失败（服务器内部错误）
+- `200 OK`: 更新成功
+
+**说明：**
+- 更新当前用户所有学习计划的 `learned_percentage` 字段
+- `learned_percentage` 计算公式：`(is_learned=true的数量 + is_reviewed=true的数量) / (对应dictionaries的dict_num * 2) * 100`
+- `updated_plans` 表示成功更新的学习计划数量
+- 该接口会重新计算并更新用户所有学习计划的进度百分比
+- 如果某个计划的字典 `dict_num` 为 0，会跳过该计划的更新（避免除零错误）
+
+---
+

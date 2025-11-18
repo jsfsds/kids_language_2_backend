@@ -18,6 +18,7 @@ from .serializers import (
     StudyPlanProgressSerializer
 )
 from .models import User, Dictionary, DictWordMeaning, UserStudyPlan, UserOngoingPlan
+from .utils import update_learned_percentage
 
 
 @api_view(['POST'])
@@ -602,3 +603,35 @@ def get_study_plan_progress(request):
         },
         "words": words_serializer.data
     }, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def update_learned_percentage_view(request):
+    """
+    更新当前用户所有学习计划的 learned_percentage
+    
+    需要 Bearer Token 认证
+    
+    成功响应:
+    {
+        "message": "学习进度已更新",
+        "updated_plans": 2
+    }
+    """
+    user = request.user
+    
+    try:
+        # 更新该用户的所有学习计划
+        updated_count = update_learned_percentage(user_id=user.id)
+        
+        return Response({
+            "message": "学习进度已更新",
+            "updated_plans": updated_count
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({
+            "error": "更新学习进度失败",
+            "detail": str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

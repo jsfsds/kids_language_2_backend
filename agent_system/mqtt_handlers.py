@@ -851,10 +851,16 @@ def handle_device_user_response(topic, payload):
                 _send_user_response_data_preparation(device_id, "error", f"未找到绑定 device_id={device_id} 的用户")
                 return
             
-            # 2. 检查是否有单词需要判断（如果所有词性都是null，跳过小agent）
+            # 2. 获取用户激活的学习计划（用于后续查询）
+            activated_plan = UserStudyPlan.objects.filter(
+                user_id=user_id,
+                is_activated=True
+            ).first()
+            
+            # 3. 检查是否有单词需要判断（如果所有词性都是null，跳过小agent）
             has_words = any(words_info.values())
             
-            # 3. 调用小agent判断单词掌握度（如果有单词）
+            # 4. 调用小agent判断单词掌握度（如果有单词）
             words_mastery_result = None
             passed_words = []
             failed_words_info = []
@@ -879,7 +885,7 @@ def handle_device_user_response(topic, payload):
                     
                     logger.info(f"单词掌握度判断完成")
                     
-                    # 4. 处理pass的单词，更新user_ongoing_plan表
+                    # 5. 处理pass的单词，更新user_ongoing_plan表
                     pos_mapping = {
                         'verb': 'verb',
                         'noun': 'noun',
@@ -889,78 +895,94 @@ def handle_device_user_response(topic, payload):
                         'adverb': 'adverb'
                     }
                     
-                    for pos_key, pos_value in pos_mapping.items():
-                        word_result = words_mastery_result.get(pos_key)
-                        if word_result and word_result.get('is_passed'):
-                            word = word_result['word']
-                            chinese_translation = word_result['chinese_translation']
-                            
-                            # 查询user_ongoing_plan
-                            try:
-                                ongoing_word = UserOngoingPlan.objects.get(
-                                    user_id=user_id,
-                                    words=word,
-                                    part_of_speech=pos_value,
-                                    chinese_translation=chinese_translation
-                                )
+                    # 如果没有激活的学习计划，跳过单词更新
+                    if not activated_plan:
+                        logger.warning(f"用户 {user_id} 没有激活的学习计划，跳过单词状态更新")
+                    else:
+                        for pos_key, pos_value in pos_mapping.items():
+                            word_result = words_mastery_result.get(pos_key)
+                            if word_result and word_result.get('is_passed'):
+                                word = word_result['word']
+                                chinese_translation = word_result['chinese_translation']
                                 
-                                # 如果is_learned已经是true且reviewed_typed=1，则设置reviewed_typed=2，is_reviewed=true
-                                if ongoing_word.is_learned and ongoing_word.reviewed_typed == 1:
-                                    ongoing_word.reviewed_typed = 2
-                                    ongoing_word.is_reviewed = True
-                                    ongoing_word.reviewed_time = timezone.now()
-                                    logger.info(f"单词 {word} 已学习且复习过1次，设置为复习2次")
-                                elif not ongoing_word.is_learned:
-                                    # 如果未学习，只设置is_learned=true，不修改reviewed_typed（保持为0）
-                                    ongoing_word.is_learned = True
-                                    ongoing_word.learned_time = timezone.now()
-                                    logger.info(f"单词 {word} 标记为已学习，reviewed_typed保持为0")
-                                # 如果is_learned已经是true但reviewed_typed不是1，不做任何修改
-                                
-                                ongoing_word.save()
-                                passed_words.append({
-                                    'word': word,
-                                    'part_of_speech': pos_value,
-                                    'chinese_translation': chinese_translation
-                                })
-                            except UserOngoingPlan.DoesNotExist:
-                                logger.warning(f"未在user_ongoing_plan中找到单词: {word} ({pos_value}) - {chinese_translation}")
+                                # 查询user_ongoing_plan（添加plan_id条件）
+                                try:
+                                    ongoing_word = UserOngoingPlan.objects.get(
+                                        user_id=user_id,
+                                        plan_id=activated_plan.id,
+                                        words=word,
+                                        part_of_speech=pos_value,
+                                        chinese_translation=chinese_translation
+                                    )
+                                    
+                                    # 如果is_learned已经是true且reviewed_typed=1，则设置reviewed_typed=2，is_reviewed=true
+                                    if ongoing_word.is_learned and ongoing_word.reviewed_typed == 1:
+                                        ongoing_word.reviewed_typed = 2
+                                        ongoing_word.is_reviewed = True
+                                        ongoing_word.reviewed_time = timezone.now()
+                                        logger.info(f"单词 {word} 已学习且复习过1次，设置为复习2次")
+                                    elif not ongoing_word.is_learned:
+                                        # 如果未学习，只设置is_learned=true，不修改reviewed_typed（保持为0）
+                                        ongoing_word.is_learned = True
+                                        ongoing_word.learned_time = timezone.now()
+                                        logger.info(f"单词 {word} 标记为已学习，reviewed_typed保持为0")
+                                    # 如果is_learned已经是true但reviewed_typed不是1，不做任何修改
+                                    
+                                    ongoing_word.save()
+                                    passed_words.append({
+                                        'word': word,
+                                        'part_of_speech': pos_value,
+                                        'chinese_translation': chinese_translation
+                                    })
+                                except UserOngoingPlan.DoesNotExist:
+                                    logger.warning(f"未在user_ongoing_plan中找到单词: {word} ({pos_value}) - {chinese_translation}")
                     
-                    # 收集未pass的单词信息
-                    for pos_key, pos_value in pos_mapping.items():
-                        word_result = words_mastery_result.get(pos_key)
-                        if word_result and not word_result.get('is_passed'):
-                            word = word_result['word']
-                            chinese_translation = word_result['chinese_translation']
-                            
-                            # 查询单词状态
-                            try:
-                                failed_word = UserOngoingPlan.objects.filter(
-                                    user_id=user_id,
-                                    words=word,
-                                    part_of_speech=pos_value,
-                                    chinese_translation=chinese_translation
-                                ).first()
+                    # 如果有单词通过，更新对应学习计划的 learned_percentage
+                    if passed_words and activated_plan:
+                        try:
+                            from user_system.utils import update_learned_percentage
+                            update_learned_percentage(plan_id=activated_plan.id)
+                            logger.info(f"已更新学习计划 {activated_plan.id} 的 learned_percentage")
+                        except Exception as e:
+                            logger.error(f"更新学习计划的 learned_percentage 时出错: {e}", exc_info=True)
+                    
+                    # 收集未pass的单词信息（只在有激活计划时查询）
+                    if activated_plan:
+                        for pos_key, pos_value in pos_mapping.items():
+                            word_result = words_mastery_result.get(pos_key)
+                            if word_result and not word_result.get('is_passed'):
+                                word = word_result['word']
+                                chinese_translation = word_result['chinese_translation']
                                 
-                                if failed_word:
-                                    failed_words_info.append({
-                                        'word': word,
-                                        'part_of_speech': pos_value,
-                                        'chinese_translation': chinese_translation,
-                                        'is_learned': failed_word.is_learned,
-                                        'is_reviewed': failed_word.is_reviewed
-                                    })
-                                else:
-                                    # 如果不在学习计划中，默认未学习
-                                    failed_words_info.append({
-                                        'word': word,
-                                        'part_of_speech': pos_value,
-                                        'chinese_translation': chinese_translation,
-                                        'is_learned': False,
-                                        'is_reviewed': False
-                                    })
-                            except Exception as e:
-                                logger.error(f"查询未pass单词状态时出错: {e}")
+                                # 查询单词状态（添加plan_id条件）
+                                try:
+                                    failed_word = UserOngoingPlan.objects.filter(
+                                        user_id=user_id,
+                                        plan_id=activated_plan.id,
+                                        words=word,
+                                        part_of_speech=pos_value,
+                                        chinese_translation=chinese_translation
+                                    ).first()
+                                    
+                                    if failed_word:
+                                        failed_words_info.append({
+                                            'word': word,
+                                            'part_of_speech': pos_value,
+                                            'chinese_translation': chinese_translation,
+                                            'is_learned': failed_word.is_learned,
+                                            'is_reviewed': failed_word.is_reviewed
+                                        })
+                                    else:
+                                        # 如果不在学习计划中，默认未学习
+                                        failed_words_info.append({
+                                            'word': word,
+                                            'part_of_speech': pos_value,
+                                            'chinese_translation': chinese_translation,
+                                            'is_learned': False,
+                                            'is_reviewed': False
+                                        })
+                                except Exception as e:
+                                    logger.error(f"查询未pass单词状态时出错: {e}")
                                 
                 except Exception as e:
                     logger.error(f"调用单词掌握度判断Agent时出错: {e}", exc_info=True)

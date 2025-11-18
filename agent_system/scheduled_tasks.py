@@ -76,16 +76,40 @@ def check_and_update_review_status():
         logger.error(f"执行定时任务时出错: {e}", exc_info=True)
 
 
+def update_all_plans_learned_percentage():
+    """
+    更新所有学习计划的 learned_percentage
+    每30分钟执行一次
+    """
+    try:
+        # 确保数据库连接是活跃的
+        connection.ensure_connection()
+        
+        # 延迟导入，确保Django应用已完全初始化
+        from user_system.utils import update_learned_percentage
+        
+        logger.info("开始执行定时任务：更新所有学习计划的 learned_percentage")
+        
+        # 更新所有计划
+        updated_count = update_learned_percentage()
+        
+        logger.info(f"定时任务完成：更新所有学习计划的 learned_percentage，共更新 {updated_count} 个计划")
+        
+    except Exception as e:
+        logger.error(f"执行定时任务时出错: {e}", exc_info=True)
+
+
 def start_scheduled_tasks():
     """
     启动定时任务
-    每30分钟执行一次 check_and_update_review_status
+    每30分钟执行一次 check_and_update_review_status 和 update_all_plans_learned_percentage
     """
     def run_periodically():
         """定期执行任务的函数"""
         # 首次启动时立即执行一次
         try:
             check_and_update_review_status()
+            update_all_plans_learned_percentage()
         except Exception as e:
             logger.error(f"定时任务首次执行出错: {e}", exc_info=True)
         
@@ -96,11 +120,12 @@ def start_scheduled_tasks():
                 time.sleep(1800)
                 # 执行任务
                 check_and_update_review_status()
+                update_all_plans_learned_percentage()
             except Exception as e:
                 logger.error(f"定时任务执行出错: {e}", exc_info=True)
     
     # 创建后台线程运行定时任务
     task_thread = threading.Thread(target=run_periodically, daemon=True)
     task_thread.start()
-    logger.info("定时任务线程已启动，每30分钟检查一次复习状态")
+    logger.info("定时任务线程已启动，每30分钟检查一次复习状态并更新所有学习计划的 learned_percentage")
 
