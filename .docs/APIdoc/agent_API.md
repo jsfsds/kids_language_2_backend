@@ -124,7 +124,8 @@
         "system_prompt_3": "string" | null,
         "system_prompt_4": "string" | null,
         "conversation_num": 1,
-        "last_conversation_summary": "string" | null
+        "last_conversation_summary": "string" | null,
+        "learned_percentage": "string" | null
     }
 }
 ```
@@ -148,6 +149,7 @@
 - `system_prompt_1` ~ `system_prompt_4`: 系统提示词（可能为空）
 - `conversation_num`: 与该物体对话的次数
 - `last_conversation_summary`: 上次对话摘要（可能为空）
+- `learned_percentage`: 当前激活学习计划的学习进度百分比（字符串格式，如 "25.50"），如果用户没有激活的学习计划则为 `null`
 
 **响应状态码说明：**
 - `success`: 处理成功，数据已准备完成
@@ -369,7 +371,8 @@
         "system_prompt_4": "string" | null,
         "conversation_num": int,
         "last_conversation_summary": "string" | null,
-        "is_first_talk": false
+        "is_first_talk": false,
+        "learned_percentage": "string" | null
     },
     "words_mastery": {
         "verb": {
@@ -468,7 +471,8 @@
 **响应字段说明：**
 
 第一个响应（数据处理完成）：
-- `agent_data`: 准备给主Agent的数据（格式同接口I）
+- `agent_data`: 准备给主Agent的数据（格式同接口I，包含 `learned_percentage` 字段）
+  - `learned_percentage`: 当前激活学习计划的学习进度百分比（字符串格式，如 "25.50"），如果用户没有激活的学习计划则为 `null`
 - `words_mastery`: 单词掌握度判断结果
   - 每个词性字段包含 `word`、`chinese_translation` 和 `is_passed`（布尔值）
   - 如果没有单词需要判断，该字段为 `null`

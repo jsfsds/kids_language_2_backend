@@ -625,7 +625,20 @@ def handle_device_object_detected(topic, payload):
             learning_requirements = _generate_learning_requirements(user_id)
             logger.info(f"生成学习需求: {learning_requirements[:100]}...")
             
-            # 1.5 根据island_type查询agent_system_prompt
+            # 1.5 查询用户激活的学习计划，获取 learned_percentage
+            learned_percentage = None
+            try:
+                activated_plan = UserStudyPlan.objects.filter(
+                    user_id=user_id,
+                    is_activated=True
+                ).first()
+                if activated_plan:
+                    learned_percentage = str(activated_plan.learned_percentage)
+                    logger.info(f"找到激活的学习计划，learned_percentage: {learned_percentage}")
+            except Exception as e:
+                logger.warning(f"查询激活学习计划时出错: {e}")
+            
+            # 1.6 根据island_type查询agent_system_prompt
             system_prompt_1 = None
             system_prompt_2 = None
             system_prompt_3 = None
@@ -654,7 +667,8 @@ def handle_device_object_detected(topic, payload):
                 "system_prompt_3": system_prompt_3,
                 "system_prompt_4": system_prompt_4,
                 "conversation_num": conversation_num,
-                "last_conversation_summary": last_conversation_summary
+                "last_conversation_summary": last_conversation_summary,
+                "learned_percentage": learned_percentage
             }
             
             # 发送成功响应（步骤1的数据准备）
@@ -1041,7 +1055,13 @@ def handle_device_user_response(topic, payload):
             except LongTermMemory.DoesNotExist:
                 logger.warning(f"未找到长期记忆记录")
             
-            # 9. 准备给agent的数据
+            # 9. 获取激活学习计划的 learned_percentage
+            learned_percentage = None
+            if activated_plan:
+                learned_percentage = str(activated_plan.learned_percentage)
+                logger.info(f"找到激活的学习计划，learned_percentage: {learned_percentage}")
+            
+            # 10. 准备给agent的数据
             agent_data = {
                 "conversation_id": conversation_id,
                 "device_id": device_id_from_db,
@@ -1055,10 +1075,11 @@ def handle_device_user_response(topic, payload):
                 "system_prompt_4": system_prompt_4,
                 "conversation_num": conversation_num,
                 "last_conversation_summary": last_conversation_summary,
-                "is_first_talk": False
+                "is_first_talk": False,
+                "learned_percentage": learned_percentage
             }
             
-            # 10. 发送数据处理完成响应（步骤1）
+            # 11. 发送数据处理完成响应（步骤1）
             _send_user_response_data_preparation(
                 device_id_from_db,
                 "success",
@@ -1069,7 +1090,7 @@ def handle_device_user_response(topic, payload):
             
             logger.info(f"用户响应处理完成: conversation_id={conversation_id}")
             
-            # 11. 步骤2和3：调用主Agent并处理结果
+            # 12. 步骤2和3：调用主Agent并处理结果
             try:
                 logger.info("开始调用主Agent生成回复...")
                 agent_response = invoke_agent(
