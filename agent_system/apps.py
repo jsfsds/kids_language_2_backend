@@ -102,13 +102,14 @@ class AgentSystemConfig(AppConfig):
             _initialized = True
             logger.info("Agent System 应用已初始化，MQTT 主题订阅完成")
             
+            # TODO: 定时任务暂时禁用，待业务逻辑更新后重新启用
             # 启动定时任务（每30分钟检查一次复习状态）
-            try:
-                from .scheduled_tasks import start_scheduled_tasks
-                start_scheduled_tasks()
-                logger.info("定时任务已启动")
-            except Exception as e:
-                logger.error(f"启动定时任务时出错: {e}", exc_info=True)
+            # try:
+            #     from .scheduled_tasks import start_scheduled_tasks
+            #     start_scheduled_tasks()
+            #     logger.info("定时任务已启动")
+            # except Exception as e:
+            #     logger.error(f"启动定时任务时出错: {e}", exc_info=True)
                 
         except Exception as e:
             logger.error(f"初始化 Agent System 应用时出错: {e}")

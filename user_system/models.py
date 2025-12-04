@@ -29,6 +29,7 @@ class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     device_id = models.CharField(max_length=100, unique=True, db_index=True, null=True, blank=True)
     island_type = models.CharField(max_length=20, db_index=True, blank=True, null=True)
+    device_battery = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     
     # 移除 AbstractUser 中的 username 唯一约束（如果需要允许重复用户名，但这里保持唯一）
@@ -56,14 +57,13 @@ class Dictionary(models.Model):
     dict_num = models.IntegerField(default=0)
     cover_url = models.CharField(max_length=500, blank=True, null=True)
     description = models.TextField(blank=True, null=True)
-    level = models.CharField(max_length=50, db_index=True, blank=True, null=True)
+    island_num = models.IntegerField(default=0)
     updated_time = models.DateTimeField(auto_now=True)
     created_time = models.DateTimeField(auto_now_add=True)
     
     class Meta:
         db_table = 'dictionaries'
         indexes = [
-            models.Index(fields=['level']),
             models.Index(fields=['dict_name']),
         ]
         verbose_name = '词典'
@@ -117,7 +117,6 @@ class DictWordMeaning(models.Model):
     word = models.ForeignKey(Word, on_delete=models.CASCADE)
     meaning = models.ForeignKey(WordMeaning, on_delete=models.CASCADE)
     sort_order = models.IntegerField(default=0)
-    is_key_meaning = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     
     class Meta:
@@ -135,28 +134,57 @@ class DictWordMeaning(models.Model):
         return f"{self.dictionary.dict_name} - {self.word.words}"
 
 
+class DictIsland(models.Model):
+    """词典关卡表 - 定义词典中每个关卡包含哪些单词"""
+    id = models.BigAutoField(primary_key=True)
+    dictionary = models.ForeignKey(Dictionary, on_delete=models.CASCADE, related_name='islands')
+    dict_word_meaning = models.ForeignKey(DictWordMeaning, on_delete=models.CASCADE, related_name='island_entries')
+    island_inner_id = models.IntegerField(db_index=True)
+    created_time = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        db_table = 'dict_island'
+        indexes = [
+            models.Index(fields=['dictionary']),
+            models.Index(fields=['dict_word_meaning']),
+            models.Index(fields=['island_inner_id']),
+            models.Index(fields=['dictionary', 'island_inner_id']),
+        ]
+        verbose_name = '词典关卡'
+        verbose_name_plural = '词典关卡'
+    
+    def __str__(self):
+        return f"{self.dictionary.dict_name} - 关卡{self.island_inner_id}"
+
+
 class UserStudyPlan(models.Model):
-    """用户学习计划"""
+    """用户学习计划 - 每个岛屿一条记录"""
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='study_plans')
     dictionary = models.ForeignKey(Dictionary, on_delete=models.CASCADE)
+    island_inner_id = models.IntegerField(db_index=True, default=1)  # 岛屿序号 (1, 2, 3...)
     is_activated = models.BooleanField(default=False, db_index=True)
+    is_locked = models.BooleanField(default=True)
     learned_percentage = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
     class Meta:
         db_table = 'user_study_plan'
+        unique_together = ['user', 'dictionary', 'island_inner_id']  # 用户+字典+岛屿 唯一
         indexes = [
             models.Index(fields=['user']),
             models.Index(fields=['dictionary']),
+            models.Index(fields=['island_inner_id']),
             models.Index(fields=['is_activated']),
+            models.Index(fields=['is_locked']),
+            models.Index(fields=['user', 'dictionary']),
         ]
         verbose_name = '用户学习计划'
         verbose_name_plural = '用户学习计划'
     
     def __str__(self):
-        return f"{self.user.username} - {self.dictionary.dict_name}"
+        return f"{self.user.username} - {self.dictionary.dict_name} - 岛屿{self.island_inner_id}"
 
 
 class UserOngoingPlan(models.Model):
@@ -164,6 +192,7 @@ class UserOngoingPlan(models.Model):
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='ongoing_words')
     plan = models.ForeignKey(UserStudyPlan, on_delete=models.CASCADE, related_name='words')
+    dict_island = models.ForeignKey('DictIsland', on_delete=models.SET_NULL, null=True, blank=True, related_name='ongoing_words')
     words = models.CharField(max_length=100, db_index=True)
     part_of_speech = models.CharField(max_length=20)
     chinese_translation = models.TextField()
@@ -180,6 +209,7 @@ class UserOngoingPlan(models.Model):
         indexes = [
             models.Index(fields=['user']),
             models.Index(fields=['plan']),
+            models.Index(fields=['dict_island']),
             models.Index(fields=['is_learned']),
             models.Index(fields=['is_reviewed']),
             models.Index(fields=['words']),

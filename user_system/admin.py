@@ -6,6 +6,7 @@ from .models import (
     Word,
     WordMeaning,
     DictWordMeaning,
+    DictIsland,
     UserStudyPlan,
     UserOngoingPlan,
 )
@@ -35,8 +36,8 @@ class UserAdmin(BaseUserAdmin):
 @admin.register(Dictionary)
 class DictionaryAdmin(admin.ModelAdmin):
     """词典管理"""
-    list_display = ['dict_name', 'dict_num', 'level', 'created_time', 'updated_time']
-    list_filter = ['level', 'created_time']
+    list_display = ['dict_name', 'dict_num', 'island_num', 'created_time', 'updated_time']
+    list_filter = ['created_time']
     search_fields = ['dict_name', 'description']
     readonly_fields = ['id', 'created_time', 'updated_time']
 
@@ -61,17 +62,26 @@ class WordMeaningAdmin(admin.ModelAdmin):
 @admin.register(DictWordMeaning)
 class DictWordMeaningAdmin(admin.ModelAdmin):
     """词典单词映射管理"""
-    list_display = ['dictionary', 'word', 'meaning', 'sort_order', 'is_key_meaning']
-    list_filter = ['is_key_meaning', 'dictionary']
+    list_display = ['dictionary', 'word', 'meaning', 'sort_order']
+    list_filter = ['dictionary']
     search_fields = ['dictionary__dict_name', 'word__words']
     readonly_fields = ['id', 'created_at']
+
+
+@admin.register(DictIsland)
+class DictIslandAdmin(admin.ModelAdmin):
+    """词典关卡管理"""
+    list_display = ['dictionary', 'island_inner_id', 'dict_word_meaning', 'created_time']
+    list_filter = ['dictionary', 'island_inner_id']
+    search_fields = ['dictionary__dict_name']
+    readonly_fields = ['id', 'created_time']
 
 
 @admin.register(UserStudyPlan)
 class UserStudyPlanAdmin(admin.ModelAdmin):
     """用户学习计划管理"""
-    list_display = ['user', 'dictionary', 'is_activated', 'learned_percentage', 'created_at', 'updated_at']
-    list_filter = ['is_activated', 'created_at']
+    list_display = ['user', 'dictionary', 'island_inner_id', 'is_activated', 'is_locked', 'learned_percentage', 'created_at', 'updated_at']
+    list_filter = ['is_activated', 'is_locked', 'dictionary', 'created_at']
     search_fields = ['user__username', 'dictionary__dict_name']
     readonly_fields = ['id', 'created_at', 'updated_at']
 
@@ -79,7 +89,7 @@ class UserStudyPlanAdmin(admin.ModelAdmin):
 @admin.register(UserOngoingPlan)
 class UserOngoingPlanAdmin(admin.ModelAdmin):
     """用户学习计划详情管理"""
-    list_display = ['user', 'plan', 'words', 'part_of_speech', 'is_learned', 'is_reviewed', 'created_at']
-    list_filter = ['is_learned', 'is_reviewed', 'part_of_speech', 'created_at']
+    list_display = ['user', 'plan', 'dict_island', 'words', 'part_of_speech', 'is_learned', 'is_reviewed', 'created_at']
+    list_filter = ['is_learned', 'is_reviewed', 'part_of_speech', 'dict_island', 'created_at']
     search_fields = ['user__username', 'words', 'chinese_translation']
     readonly_fields = ['id', 'created_at', 'updated_at']

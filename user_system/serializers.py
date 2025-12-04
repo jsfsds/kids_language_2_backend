@@ -61,7 +61,7 @@ class DictionarySerializer(serializers.ModelSerializer):
     """词典序列化器"""
     class Meta:
         model = Dictionary
-        fields = ['id', 'dict_name', 'dict_num', 'cover_url', 'description', 'level']
+        fields = ['id', 'dict_name', 'dict_num', 'cover_url', 'description', 'island_num']
 
 
 class WordMeaningSerializer(serializers.Serializer):

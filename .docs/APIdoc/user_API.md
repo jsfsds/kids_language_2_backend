@@ -170,7 +170,8 @@ Authorization: Bearer <access_token>
     "id": "uuid",
     "username": "string",
     "device_id": "string" | null,
-    "island_type": "string" | null
+    "island_type": "string" | null,
+    "device_battery": number | null
 }
 ```
 
@@ -183,6 +184,7 @@ Authorization: Bearer <access_token>
 - `username`: 用户名
 - `device_id`: 设备ID，如果用户未绑定设备则为 `null`
 - `island_type`: 岛屿类型，如果未设置则为 `null`
+- `device_battery`: 设备电量（0-100，保留1位小数），如果未上报则为 `null`
 
 **说明：**
 - 需要有效的 access_token 进行认证
@@ -253,7 +255,7 @@ Authorization: Bearer <access_token>
         "dict_num": 0,
         "cover_url": "string",
         "description": "string",
-        "level": "string"
+        "island_num": 0
     },
     {
         "id": 2,
@@ -261,7 +263,7 @@ Authorization: Bearer <access_token>
         "dict_num": 0,
         "cover_url": "string",
         "description": "string",
-        "level": "string"
+        "island_num": 0
     }
 ]
 ```
@@ -273,8 +275,9 @@ Authorization: Bearer <access_token>
 **说明：**
 - 返回所有可用的字典列表
 - 每个字典包含 `id` 字段，可用于后续查询字典详情
+- `island_num`: 词典包含的关卡（岛屿）数量
 - 字典按创建时间排序（可后续优化）
-- 所有字段都可能为null（除了id、dict_name和dict_num有默认值）
+- 所有字段都可能为null（除了id、dict_name、dict_num和island_num有默认值）
 
 ---
 
@@ -327,16 +330,94 @@ Authorization: Bearer <access_token>
 - `200 OK`: 获取成功
 
 **说明：**
-- 返回指定字典的所有关键单词释义（`is_key_meaning=True`）
+- 返回指定字典的所有单词释义
 - 同一个单词的不同用法（不同词性和翻译）会合并到同一个对象的 `meanings` 数组中
 - 每个单词对象包含：英文单词和该单词的所有含义数组
 - 每个含义包含：词性、中文翻译、排序顺序
 
 ---
 
+### 9. 获取字典岛屿单词详情
+
+**接口地址：** `GET /api/user/dictionaries/{dict_id}/islands/words/`
+
+**请求头：**
+```
+Authorization: Bearer <access_token>
+```
+
+**路径参数：**
+- `dict_id`: 字典ID（整数）
+
+**响应示例：**
+```json
+[
+    {
+        "island_inner_id": 1,
+        "words": [
+            {
+                "word": "apple",
+                "meanings": [
+                    {
+                        "part_of_speech": "n.",
+                        "chinese_translation": "苹果",
+                        "sort_order": 1
+                    }
+                ]
+            },
+            {
+                "word": "book",
+                "meanings": [
+                    {
+                        "part_of_speech": "n.",
+                        "chinese_translation": "书",
+                        "sort_order": 2
+                    },
+                    {
+                        "part_of_speech": "v.",
+                        "chinese_translation": "预订",
+                        "sort_order": 3
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "island_inner_id": 2,
+        "words": [
+            {
+                "word": "cat",
+                "meanings": [
+                    {
+                        "part_of_speech": "n.",
+                        "chinese_translation": "猫",
+                        "sort_order": 4
+                    }
+                ]
+            }
+        ]
+    }
+]
+```
+
+**错误响应：**
+- `401 Unauthorized`: 未提供认证token
+- `404 Not Found`: 字典不存在
+- `200 OK`: 获取成功
+
+**说明：**
+- 返回指定字典中已分配到各岛屿的单词详情
+- **只返回 `dict_island` 表中已有的单词**（已分配到岛屿的单词）
+- 如果词典有 115 个单词，但只有前 2 个岛屿共 40 个单词已分配，则只返回这 40 个单词
+- 如果某个岛屿还未分配单词，则该岛屿不会出现在结果中
+- 结果按 `island_inner_id` 升序排列，每个岛屿内的单词按 `sort_order` 排序
+- 同一个单词的不同释义会合并到同一个对象的 `meanings` 数组中
+
+---
+
 ## 学习计划相关 API
 
-### 9. 选择/切换学习计划
+### 10. 选择/切换学习计划
 
 **接口地址：** `PUT /api/user/study-plan/select/`
 
@@ -356,39 +437,45 @@ Authorization: Bearer <access_token>
 ```json
 {
     "message": "学习计划已创建并激活",
-    "plan": {
-        "id": 1,
-        "dict_id": 1,
-        "dict_name": "基础英语词汇",
-        "is_activated": true,
-        "learned_percentage": "0.00"
-    }
+    "dict_id": 1,
+    "dict_name": "基础英语词汇",
+    "island_num": 5,
+    "plans": [
+        {
+            "id": 1,
+            "island_inner_id": 1,
+            "is_activated": true,
+            "is_locked": true,
+            "learned_percentage": "0.00"
+        },
+        {
+            "id": 2,
+            "island_inner_id": 2,
+            "is_activated": true,
+            "is_locked": true,
+            "learned_percentage": "0.00"
+        }
+    ]
 }
 ```
 
 **错误响应：**
-- `400 Bad Request`: 请求参数错误
+- `400 Bad Request`: 请求参数错误、字典尚未配置岛屿数据
 - `401 Unauthorized`: 未提供认证token
 - `404 Not Found`: 字典不存在
 - `200 OK`: 操作成功
 
 **说明：**
-- 如果用户之前没有选择过该字典的学习计划：
-  - 创建新的学习计划记录（`learned_percentage=0.00`, `is_activated=true`）
-  - 将该字典的所有关键单词（`is_key_meaning=True`）写入 `user_ongoing_plan` 表
-  - 将该用户的其他计划设置为非激活状态（`is_activated=false`）
-  - 返回消息："学习计划已创建并激活"
-- 如果用户之前已经选择过该字典的学习计划：
-  - 将该计划设置为激活状态（`is_activated=true`）
-  - 将该用户的其他计划设置为非激活状态（`is_activated=false`）
-  - 不修改 `user_ongoing_plan` 表（保留之前的学习进度）
-  - 返回消息："学习计划已激活"
-- 一次只能有一个学习计划处于激活状态
-- 创建学习计划时，`user_ongoing_plan` 中的 `is_learned`、`is_reviewed`、`reviewed_typed` 都设置为默认值（False/0），`learned_time` 和 `reviewed_time` 保持为空
+- 创建时会为该字典的每个岛屿创建一条 `user_study_plan` 记录
+- 只有 `dict_island` 表中已有的岛屿才会被创建
+- 每条记录的 `is_locked` 默认为 `true`，`is_activated` 为 `true`
+- 从 `dict_island` 表拉取单词，创建 `user_ongoing_plan` 记录
+- 激活时会激活该字典的所有岛屿计划，取消激活其他字典的计划
+- 如果用户之前已创建过该字典的学习计划，则只进行激活切换
 
 ---
 
-### 10. 删除学习计划
+### 11. 删除学习计划
 
 **接口地址：** `PUT /api/user/study-plan/delete/`
 
@@ -400,34 +487,35 @@ Authorization: Bearer <access_token>
 **请求体：**
 ```json
 {
-    "plan_id": 1
+    "dict_id": 1
 }
 ```
 
 **响应示例：**
 ```json
 {
-    "message": "学习计划已删除"
+    "message": "学习计划已删除",
+    "deleted_plans": 5
 }
 ```
 
 **错误响应：**
-- `400 Bad Request`: 请求参数错误
+- `400 Bad Request`: dict_id参数缺失或格式错误
 - `401 Unauthorized`: 未提供认证token
 - `404 Not Found`: 学习计划不存在或无权访问
 - `200 OK`: 删除成功
 
 **说明：**
-- 删除指定ID的学习计划
-- 只能删除属于当前用户的学习计划
-- 删除学习计划时，会同时删除 `user_ongoing_plan` 表中该计划的所有单词记录
+- 删除该用户该字典的所有岛屿学习计划
+- 同时删除关联的 `user_ongoing_plan` 记录
+- `deleted_plans` 返回删除的计划数量（即岛屿数量）
 - 删除操作不可恢复，请谨慎操作
 
 ---
 
-### 11. 查看学习计划进度
+### 12. 查看学习计划进度
 
- **接口地址：** `GET /api/user/study-plan/progress/?plan_id={plan_id}`
+**接口地址：** `GET /api/user/study-plan/progress/?dict_id={dict_id}`
 
 **请求头：**
 ```
@@ -435,67 +523,74 @@ Authorization: Bearer <access_token>
 ```
 
 **查询参数：**
-- `plan_id`: 学习计划ID（整数，必需）
+- `dict_id`: 字典ID（整数，必需）
 
 **响应示例：**
 ```json
 {
-    "plan": {
-        "id": 1,
-        "dict_id": 1,
-        "dict_name": "基础英语词汇",
-        "learned_percentage": "25.50"
-    },
-    "words": [
+    "dict_id": 1,
+    "dict_name": "基础英语词汇",
+    "island_num": 5,
+    "islands": [
         {
-            "word": "orange",
-            "meanings": [
+            "island_inner_id": 1,
+            "plan_id": 1,
+            "is_activated": true,
+            "is_locked": false,
+            "learned_percentage": "50.00",
+            "words": [
                 {
-                    "part_of_speech": "noun",
-                    "chinese_translation": "橙子",
-                    "is_learned": true,
-                    "is_reviewed": false
+                    "word": "apple",
+                    "meanings": [
+                        {
+                            "part_of_speech": "n.",
+                            "chinese_translation": "苹果",
+                            "is_learned": true,
+                            "is_reviewed": false
+                        }
+                    ]
                 },
                 {
-                    "part_of_speech": "adjective",
-                    "chinese_translation": "橙色的",
-                    "is_learned": false,
-                    "is_reviewed": false
+                    "word": "book",
+                    "meanings": [
+                        {
+                            "part_of_speech": "n.",
+                            "chinese_translation": "书",
+                            "is_learned": true,
+                            "is_reviewed": true
+                        }
+                    ]
                 }
             ]
         },
         {
-            "word": "book",
-            "meanings": [
-                {
-                    "part_of_speech": "n.",
-                    "chinese_translation": "书",
-                    "is_learned": true,
-                    "is_reviewed": true
-                }
-            ]
+            "island_inner_id": 2,
+            "plan_id": 2,
+            "is_activated": true,
+            "is_locked": true,
+            "learned_percentage": "0.00",
+            "words": [...]
         }
     ]
 }
 ```
 
 **错误响应：**
-- `400 Bad Request`: plan_id参数缺失或格式错误
+- `400 Bad Request`: dict_id参数缺失或格式错误
 - `401 Unauthorized`: 未提供认证token
-- `404 Not Found`: 学习计划不存在或无权访问
+- `404 Not Found`: 字典不存在、学习计划不存在
 - `200 OK`: 获取成功
 
 **说明：**
-- 返回指定学习计划的进度信息
-- `plan` 对象包含学习计划的基本信息和学习进度百分比
-- `words` 数组包含该计划的所有单词及其学习状态
-- 同一个单词的不同用法（不同词性和翻译）会合并到同一个对象的 `meanings` 数组中
-- 每个含义包含：词性、中文翻译、是否已学习、是否已复习
-- 单词按字母顺序排序，同一单词的不同含义按词性排序
+- 返回指定字典的所有岛屿学习进度
+- 按 `island_inner_id` 升序排列
+- 每个岛屿包含：岛屿序号、计划ID、激活状态、锁定状态、学习进度、单词列表
+- 同一个单词的不同释义会合并到 `meanings` 数组中
+- 每个释义包含：词性、中文翻译、是否已学习、是否已复习
 
 ---
 
-### 12. 更新学习进度百分比
+### 13. 更新学习进度百分比
 
 **接口地址：** `POST /api/user/study-plan/update-percentage/`
 
@@ -510,7 +605,7 @@ Authorization: Bearer <access_token>
 ```json
 {
     "message": "学习进度已更新",
-    "updated_plans": 2
+    "updated_plans": 10
 }
 ```
 
@@ -521,10 +616,11 @@ Authorization: Bearer <access_token>
 
 **说明：**
 - 更新当前用户所有学习计划的 `learned_percentage` 字段
-- `learned_percentage` 计算公式：`(is_learned=true的数量 + is_reviewed=true的数量) / (对应dictionaries的dict_num * 2) * 100`
-- `updated_plans` 表示成功更新的学习计划数量
-- 该接口会重新计算并更新用户所有学习计划的进度百分比
-- 如果某个计划的字典 `dict_num` 为 0，会跳过该计划的更新（避免除零错误）
+- `learned_percentage` 计算公式：`(is_learned=true的数量 + is_reviewed=true的数量) / (该岛屿在dict_island中的记录数 * 2) * 100`
+- `updated_plans` 表示成功更新的学习计划数量（按岛屿计算）
+- 该接口会重新计算并更新用户所有岛屿学习计划的进度百分比
+- 如果某个岛屿在 `dict_island` 中没有记录，会跳过该计划的更新
+- **解锁逻辑**：当某个已解锁岛屿的 `learned_percentage >= 80%` 时，自动解锁下一个岛屿
 
 ---
 

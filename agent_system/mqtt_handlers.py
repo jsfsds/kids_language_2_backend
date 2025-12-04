@@ -16,7 +16,7 @@ from .agents.conversation_summary_agent import invoke_conversation_summary_agent
 logger = logging.getLogger(__name__)
 
 
-def _send_response(device_id, status, message, island_type=None):
+def _send_response(device_id, status, message, island_type=None, device_battery=None):
     """
     发送MQTT响应消息
     
@@ -25,6 +25,7 @@ def _send_response(device_id, status, message, island_type=None):
         status: 状态码 ('success' 或 'error')
         message: 响应消息
         island_type: 更新后的island_type（可选）
+        device_battery: 设备电量（可选，字符串格式）
     """
     response_topic = f"server/device/{device_id}/agent_type/response"
     response_data = {
@@ -35,6 +36,9 @@ def _send_response(device_id, status, message, island_type=None):
     
     if island_type:
         response_data["island_type"] = island_type
+    
+    if device_battery is not None:
+        response_data["device_battery"] = device_battery
     
     try:
         mqtt_client.publish(response_topic, response_data, qos=1)
@@ -324,6 +328,8 @@ def _generate_learning_requirements(user_id):
     """
     生成学习需求字符串（包含words、part_of_speech、chinese_translation）
     
+    查询条件：is_activated=True 且 is_locked=False 的所有岛屿计划
+    
     Args:
         user_id: 用户ID
         
@@ -331,25 +337,28 @@ def _generate_learning_requirements(user_id):
         str: 学习需求字符串
     """
     try:
-        # 查询是否有激活的学习计划
-        activated_plan = UserStudyPlan.objects.filter(
+        # 查询所有激活且未锁定的学习计划
+        activated_unlocked_plans = UserStudyPlan.objects.filter(
             user_id=user_id,
-            is_activated=True
-        ).first()
+            is_activated=True,
+            is_locked=False
+        ).values_list('id', flat=True)
         
-        if not activated_plan:
-            # 1.4-1: 没有激活的学习计划
+        if not activated_unlocked_plans:
+            # 1.4-1: 没有激活且未锁定的学习计划
             return "当前没有正在进行的单词学习计划，和儿童进行英语自然对话即可，无需针对性使用词汇。"
         
-        # 查询待学习词语（is_learned=False），只取10个
+        plan_ids = list(activated_unlocked_plans)
+        
+        # 查询待学习词语（is_learned=False），从所有激活且未锁定的计划中取，只取10个
         words_to_learn_queryset = UserOngoingPlan.objects.filter(
-            plan_id=activated_plan.id,
+            plan_id__in=plan_ids,
             is_learned=False
         ).values('words', 'part_of_speech', 'chinese_translation').distinct()[:10]
         
         # 查询待复习词语（reviewed_typed=1），全部读取
         words_to_review_queryset = UserOngoingPlan.objects.filter(
-            plan_id=activated_plan.id,
+            plan_id__in=plan_ids,
             reviewed_typed=1
         ).values('words', 'part_of_speech', 'chinese_translation').distinct()
         
@@ -625,16 +634,23 @@ def handle_device_object_detected(topic, payload):
             learning_requirements = _generate_learning_requirements(user_id)
             logger.info(f"生成学习需求: {learning_requirements[:100]}...")
             
-            # 1.5 查询用户激活的学习计划，获取 learned_percentage
-            learned_percentage = None
+            # 1.5 查询用户所有激活的学习计划，获取各岛屿的 learned_percentage
+            islands_progress = []
             try:
-                activated_plan = UserStudyPlan.objects.filter(
+                activated_plans = UserStudyPlan.objects.filter(
                     user_id=user_id,
                     is_activated=True
-                ).first()
-                if activated_plan:
-                    learned_percentage = str(activated_plan.learned_percentage)
-                    logger.info(f"找到激活的学习计划，learned_percentage: {learned_percentage}")
+                ).order_by('island_inner_id')
+                
+                for plan in activated_plans:
+                    islands_progress.append({
+                        "island_inner_id": plan.island_inner_id,
+                        "learned_percentage": str(plan.learned_percentage),
+                        "is_locked": plan.is_locked
+                    })
+                
+                if islands_progress:
+                    logger.info(f"找到 {len(islands_progress)} 个激活的岛屿计划")
             except Exception as e:
                 logger.warning(f"查询激活学习计划时出错: {e}")
             
@@ -668,7 +684,7 @@ def handle_device_object_detected(topic, payload):
                 "system_prompt_4": system_prompt_4,
                 "conversation_num": conversation_num,
                 "last_conversation_summary": last_conversation_summary,
-                "learned_percentage": learned_percentage
+                "islands_progress": islands_progress if islands_progress else None
             }
             
             # 发送成功响应（步骤1的数据准备）
@@ -751,24 +767,31 @@ def handle_device_agent_type(topic, payload):
     处理设备 agent_type 消息
     
     主题: device/agent_type
-    消息格式: {"device_id": "string", "island_type": "string"}
+    消息格式: {
+        "device_id": "string",
+        "island_type": "string",
+        "device_battery": number | null (可选，设备电量，如 85.5)
+    }
     
     响应主题: server/device/{device_id}/agent_type/response
     响应格式: {
         "status": "success" | "error",
         "message": "string",
         "device_id": "string",
-        "island_type": "string" (仅在成功时包含)
+        "island_type": "string" (仅在成功时包含),
+        "device_battery": "string" | null (仅在成功时包含，如 "85.5")
     }
     """
     device_id = None
     island_type = None
+    device_battery = None
     
     try:
         # 解析 JSON 消息
         data = json.loads(payload)
         device_id = data.get('device_id')
         island_type = data.get('island_type')
+        device_battery = data.get('device_battery')  # 可选字段
         
         if not device_id:
             logger.error("收到 device/agent_type 消息，但缺少 device_id")
@@ -785,10 +808,27 @@ def handle_device_agent_type(topic, payload):
             with transaction.atomic():
                 user = User.objects.get(device_id=device_id)
                 user.island_type = island_type
+                
+                # 更新设备电量（如果提供）
+                if device_battery is not None:
+                    from decimal import Decimal, InvalidOperation
+                    try:
+                        user.device_battery = Decimal(str(device_battery))
+                        logger.info(f"已更新用户 {user.username} 的 device_battery 为 {device_battery}")
+                    except (InvalidOperation, ValueError) as e:
+                        logger.warning(f"device_battery 值无效: {device_battery}, 错误: {e}")
+                
                 user.save()
                 logger.info(f"已更新用户 {user.username} (device_id: {device_id}) 的 island_type 为 {island_type}")
-                # 发送成功响应
-                _send_response(device_id, "success", f"island_type 已更新为 {island_type}", island_type)
+                
+                # 发送成功响应（包含 device_battery）
+                _send_response(
+                    device_id, 
+                    "success", 
+                    f"island_type 已更新为 {island_type}", 
+                    island_type,
+                    str(user.device_battery) if user.device_battery is not None else None
+                )
         except User.DoesNotExist:
             logger.warning(f"收到 device/agent_type 消息，但未找到绑定 device_id={device_id} 的用户")
             _send_response(device_id, "error", f"未找到绑定 device_id={device_id} 的用户")
@@ -1055,11 +1095,25 @@ def handle_device_user_response(topic, payload):
             except LongTermMemory.DoesNotExist:
                 logger.warning(f"未找到长期记忆记录")
             
-            # 9. 获取激活学习计划的 learned_percentage
-            learned_percentage = None
-            if activated_plan:
-                learned_percentage = str(activated_plan.learned_percentage)
-                logger.info(f"找到激活的学习计划，learned_percentage: {learned_percentage}")
+            # 9. 获取所有激活学习计划的 islands_progress
+            islands_progress = []
+            try:
+                activated_plans = UserStudyPlan.objects.filter(
+                    user_id=user_id,
+                    is_activated=True
+                ).order_by('island_inner_id')
+                
+                for plan in activated_plans:
+                    islands_progress.append({
+                        "island_inner_id": plan.island_inner_id,
+                        "learned_percentage": str(plan.learned_percentage),
+                        "is_locked": plan.is_locked
+                    })
+                
+                if islands_progress:
+                    logger.info(f"找到 {len(islands_progress)} 个激活的岛屿计划")
+            except Exception as e:
+                logger.warning(f"查询激活学习计划时出错: {e}")
             
             # 10. 准备给agent的数据
             agent_data = {
@@ -1076,7 +1130,7 @@ def handle_device_user_response(topic, payload):
                 "conversation_num": conversation_num,
                 "last_conversation_summary": last_conversation_summary,
                 "is_first_talk": False,
-                "learned_percentage": learned_percentage
+                "islands_progress": islands_progress if islands_progress else None
             }
             
             # 11. 发送数据处理完成响应（步骤1）

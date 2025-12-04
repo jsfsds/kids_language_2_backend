@@ -12,14 +12,21 @@
 ```json
 {
     "device_id": "string",
-    "island_type": "string"
+    "island_type": "string",
+    "device_battery": number | null
 }
 ```
+
+**字段说明：**
+- `device_id`: 设备ID（必需）
+- `island_type`: 岛屿类型（必需）
+- `device_battery`: 设备电量百分比（可选），如 `85.5` 表示 85.5%
 
 **处理逻辑：**
 - 服务器订阅该主题，接收硬件设备发送的 agent_type 信息
 - 根据 `device_id` 在 `users` 表中查找绑定的用户
 - 如果找到用户，更新该用户的 `island_type` 字段
+- 如果提供了 `device_battery`，同时更新用户的 `device_battery` 字段
 - 如果未找到绑定用户，记录警告日志
 - **处理完成后，服务器会发送响应消息到响应主题**
 
@@ -33,7 +40,8 @@
     "status": "success",
     "message": "island_type 已更新为 {island_type}",
     "device_id": "string",
-    "island_type": "string"
+    "island_type": "string",
+    "device_battery": "string" | null
 }
 ```
 
@@ -46,12 +54,16 @@
 }
 ```
 
+**响应字段说明：**
+- `device_battery`: 设备电量（字符串格式，如 `"85.5"`），如果用户未设置电量则为 `null`
+
 **响应状态码说明：**
 - `success`: 更新成功
 - `error`: 更新失败（可能的原因：缺少字段、用户不存在、数据库错误等）
 
 **日志输出：**
 - 成功：`已更新用户 {username} (device_id: {device_id}) 的 island_type 为 {island_type}`
+- 电量更新：`已更新用户 {username} 的 device_battery 为 {device_battery}`
 - 失败：`收到 device/agent_type 消息，但未找到绑定 device_id={device_id} 的用户`
 
 **说明：**
@@ -60,6 +72,7 @@
 - 消息处理是异步的，不会阻塞其他操作
 - **硬件设备需要订阅响应主题 `server/device/{device_id}/agent_type/response` 来接收处理结果**
 - 响应消息的 QoS 级别为 1，确保设备能收到响应
+- `device_battery` 字段为可选，硬件可以选择性上报电量信息
 
 ---
 
@@ -125,7 +138,18 @@
         "system_prompt_4": "string" | null,
         "conversation_num": 1,
         "last_conversation_summary": "string" | null,
-        "learned_percentage": "string" | null
+        "islands_progress": [
+            {
+                "island_inner_id": 1,
+                "learned_percentage": "50.00",
+                "is_locked": false
+            },
+            {
+                "island_inner_id": 2,
+                "learned_percentage": "0.00",
+                "is_locked": true
+            }
+        ] | null
     }
 }
 ```
@@ -145,11 +169,15 @@
 - `island_type`: 游戏类型/岛屿类型
 - `object_identification`: 物体身份（可能为空，由 agent 处理）
 - `object_name`: 物体名称（YOLO识别结果）
-- `learning_requirements`: 学习需求字符串（指导 agent 使用哪些词汇）
+- `learning_requirements`: 学习需求字符串（指导 agent 使用哪些词汇，仅包含激活且未锁定的岛屿中的单词）
 - `system_prompt_1` ~ `system_prompt_4`: 系统提示词（可能为空）
 - `conversation_num`: 与该物体对话的次数
 - `last_conversation_summary`: 上次对话摘要（可能为空）
-- `learned_percentage`: 当前激活学习计划的学习进度百分比（字符串格式，如 "25.50"），如果用户没有激活的学习计划则为 `null`
+- `islands_progress`: 当前激活的所有岛屿学习进度数组，每个元素包含：
+  - `island_inner_id`: 岛屿序号
+  - `learned_percentage`: 学习进度百分比（字符串格式）
+  - `is_locked`: 是否锁定（`true` 表示锁定，`false` 表示已解锁）
+  - 如果用户没有激活的学习计划则为 `null`
 
 **响应状态码说明：**
 - `success`: 处理成功，数据已准备完成
@@ -372,7 +400,13 @@
         "conversation_num": int,
         "last_conversation_summary": "string" | null,
         "is_first_talk": false,
-        "learned_percentage": "string" | null
+        "islands_progress": [
+            {
+                "island_inner_id": 1,
+                "learned_percentage": "50.00",
+                "is_locked": false
+            }
+        ] | null
     },
     "words_mastery": {
         "verb": {
@@ -471,8 +505,8 @@
 **响应字段说明：**
 
 第一个响应（数据处理完成）：
-- `agent_data`: 准备给主Agent的数据（格式同接口I，包含 `learned_percentage` 字段）
-  - `learned_percentage`: 当前激活学习计划的学习进度百分比（字符串格式，如 "25.50"），如果用户没有激活的学习计划则为 `null`
+- `agent_data`: 准备给主Agent的数据（格式同接口I，包含 `islands_progress` 字段）
+  - `islands_progress`: 当前激活的所有岛屿学习进度数组（格式同接口I），如果用户没有激活的学习计划则为 `null`
 - `words_mastery`: 单词掌握度判断结果
   - 每个词性字段包含 `word`、`chinese_translation` 和 `is_passed`（布尔值）
   - 如果没有单词需要判断，该字段为 `null`
