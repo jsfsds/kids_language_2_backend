@@ -236,3 +236,54 @@ python manage.py migrate
   - `handle_device_user_response` 中的 learned_percentage → islands_progress
 - `.docs/APIdoc/agent_API.md`：更新接口文档
 
+---
+
+### 防重复请求锁机制（2024-12-04）
+
+#### 问题
+同一设备在请求处理期间可能重复发送 MQTT 消息，导致重复处理
+
+#### 解决方案
+为每个 `(device_id, topic_type)` 组合维护一个处理锁，在请求处理期间拒绝重复请求
+
+#### 影响的接口
+| 接口 | 主题 | 锁标识 |
+|------|------|--------|
+| agent_type | `device/agent_type` | `agent_type` |
+| 接口 I | `device/object_detected` | `object_detected` |
+| 接口 II | `device/user_response` | `user_response` |
+| 接口 III | `device/user_stop` | `user_stop` |
+
+#### 响应变更
+所有接口新增 `busy` 状态码：
+```json
+{
+    "status": "busy",
+    "message": "请求正在处理中，请稍后重试",
+    "device_id": "string"
+}
+```
+
+#### 新增函数
+- `_get_processing_lock(device_id, topic_type)` - 获取/创建锁
+- `_try_acquire_lock(device_id, topic_type)` - 尝试获取锁（非阻塞）
+- `_release_lock(device_id, topic_type)` - 释放锁
+- `_is_processing(device_id, topic_type)` - 检查是否正在处理
+
+#### 文件修改
+- `agent_system/mqtt_handlers.py`：
+  - 添加锁机制相关函数
+  - `handle_device_agent_type` 添加锁检查
+  - `handle_device_object_detected` 添加锁检查
+  - `handle_device_user_response` 添加锁检查
+  - `handle_device_user_stop` 添加锁检查（2024-12-04 新增）
+- `agent_system/mqtt_client.py`：
+  - 添加 `ThreadPoolExecutor` 消息处理线程池
+  - `_on_message` 改为在线程池中异步执行 handler
+  - 新增 `_execute_handler` 方法处理数据库连接
+- `.docs/APIdoc/agent_API.md`：更新接口文档，添加 `busy` 状态说明
+
+#### 技术说明
+原 MQTT 回调是串行执行的（单线程），导致第二个请求会等第一个完成后才处理，锁机制无效。
+修改后消息在线程池中并行处理，锁机制才能正确拦截重复请求。
+

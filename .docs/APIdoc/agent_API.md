@@ -60,11 +60,13 @@
 **响应状态码说明：**
 - `success`: 更新成功
 - `error`: 更新失败（可能的原因：缺少字段、用户不存在、数据库错误等）
+- `busy`: 请求正在处理中，拒绝重复请求
 
 **日志输出：**
 - 成功：`已更新用户 {username} (device_id: {device_id}) 的 island_type 为 {island_type}`
 - 电量更新：`已更新用户 {username} 的 device_battery 为 {device_battery}`
 - 失败：`收到 device/agent_type 消息，但未找到绑定 device_id={device_id} 的用户`
+- 重复请求：`设备 {device_id} 的 agent_type 请求正在处理中，拒绝重复请求`
 
 **说明：**
 - QoS 级别：1（至少送达一次）
@@ -73,6 +75,7 @@
 - **硬件设备需要订阅响应主题 `server/device/{device_id}/agent_type/response` 来接收处理结果**
 - 响应消息的 QoS 级别为 1，确保设备能收到响应
 - `device_battery` 字段为可选，硬件可以选择性上报电量信息
+- **防重复请求**：同一设备的请求在处理完成前，后续重复请求会被拒绝（返回 `busy` 状态）
 
 ---
 
@@ -182,10 +185,12 @@
 **响应状态码说明：**
 - `success`: 处理成功，数据已准备完成
 - `error`: 处理失败（可能的原因：缺少字段、用户不存在、island_type未设置、数据库错误等）
+- `busy`: 请求正在处理中，拒绝重复请求
 
 **日志输出：**
 - 成功：`物体识别处理完成: conversation_id={conversation_id}, object_name={object_name}`
 - 失败：`收到 device/object_detected 消息，但未找到绑定 device_id={device_id} 的用户` 或其他错误信息
+- 重复请求：`设备 {device_id} 的 object_detected 请求正在处理中，拒绝重复请求`
 
 **说明：**
 - QoS 级别：1（至少送达一次）
@@ -196,6 +201,7 @@
 - `agent_data` 中的所有字段都已准备好，可以直接提供给 agent 系统使用
 - `object_identification`、`last_conversation_summary` 和 `system_prompt_*` 字段可能为空，agent 会根据这些字段是否为空做相应处理
 - **注意：** 此响应仅包含步骤1的数据准备结果，用于调试。Agent生成的实际回复会发送到另一个响应主题（见下文）
+- **防重复请求**：同一设备的请求在处理完成前，后续重复请求会被拒绝（返回 `busy` 状态）
 
 ---
 
@@ -533,10 +539,12 @@
 **响应状态码说明：**
 - `success`: 处理成功
 - `error`: 处理失败（可能的原因：缺少字段、用户不存在、conversation不存在、Agent调用失败等）
+- `busy`: 请求正在处理中，拒绝重复请求
 
 **日志输出：**
 - 成功：`用户响应处理完成: conversation_id={conversation_id}`
 - 失败：`处理 device/user_response 消息时出错: {错误信息}`
+- 重复请求：`设备 {device_id} 的 user_response 请求正在处理中，拒绝重复请求`
 
 **说明：**
 - QoS 级别：1（至少送达一次）
@@ -549,6 +557,7 @@
 - 主Agent使用PostgreSQL作为checkpointer，保持对话上下文记忆
 - `is_first_talk` 始终为 `false`（接口II不是第一次对话）
 - 用户消息会保存到 `messages` 表（`sender='human'`）
+- **防重复请求**：同一设备的请求在处理完成前，后续重复请求会被拒绝（返回 `busy` 状态）
 
 ---
 
@@ -618,6 +627,15 @@
 }
 ```
 
+忙碌响应：
+```json
+{
+    "status": "busy",
+    "message": "请求正在处理中，请稍后重试",
+    "device_id": "string"
+}
+```
+
 **响应字段说明：**
 - `conversation_summary`: 对话总结文本（中文），包含物体身份和对话内容总结
   - 仅在成功时包含
@@ -627,6 +645,7 @@
 **响应状态码说明：**
 - `success`: 处理成功，对话已结束并生成总结
 - `error`: 处理失败（可能的原因：缺少字段、conversation不存在、没有消息记录、Agent调用失败等）
+- `busy`: 请求正在处理中，拒绝重复请求
 
 **处理流程说明：**
 1. 使用数据库事务确保数据一致性
@@ -638,6 +657,7 @@
 **日志输出：**
 - 成功：`用户停止对话处理完成: conversation_id={conversation_id}`
 - 失败：`处理 device/user_stop 消息时出错: {错误信息}`
+- 重复请求：`设备 {device_id} 的 user_stop 请求正在处理中，拒绝重复请求`
 
 **说明：**
 - QoS 级别：1（至少送达一次）
@@ -649,5 +669,6 @@
 - 如果对话没有消息记录，无法生成总结，会返回错误
 - 生成的总结会保存到数据库中，可用于后续查询和展示
 - `long_term_memory` 表中的 `last_conversation_summary` 会被更新，用于下次对话时提供上下文
+- **防重复请求**：同一设备的请求在处理完成前，后续重复请求会被拒绝（返回 `busy` 状态）
 
 ---

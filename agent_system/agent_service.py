@@ -55,7 +55,7 @@ class AgentResponse(BaseModel):
         description="words_used中每个单词对应的中文翻译，顺序与words_used一致。必须与learning_requirements中给出的中文翻译匹配。"
     )
     ai_mood: str = Field(
-        description="AI在这句话中表达的心情，只能是以下选项之一：happy, excited, curious, proud, sad, confused, sleepy, playful, caring, surprised"
+        description="AI在这句话中表达的心情，只能是以下选项之一：happy, excited, confused"
     )
 
 
@@ -77,11 +77,11 @@ def _build_static_prompt(
 物国居民原本与人类世界互通，但随着"语言之桥"逐渐衰退，这份连接正在消失。物国居民发现人类小朋友善良、好奇、富有创造力，他们希望重新与人类建立联系。但只有当一个岛屿积累够"友谊能量"，才能再次被点亮。
 
 "物国"的岛屿包括：
-- 果灵岛（水果/植物花园王国，学习自然与美）
-- 萌兽岛（动物森林部落，学习探索与共情）
-- 味匠岛（食物厨房家族，学习创造与合作）
-- 巡旅岛（交通大路共和国，学习规则与守法）
-- 学想岛（学术城邦，学习思考与表达）
+- 果灵平原（Fruit Plains）- 自然村庄阶段，学习自然与美感，认识事物、色彩、形状，培养观察力与好奇心
+- 兽灵森林（Beast Forest）- 部落社会阶段，理解尊重差异，理解部落间的秩序、关系、合作，体会语言的温度
+- 味匠山崖（Food Cliffs）- 工坊城镇阶段，创造成果、锻炼动手、表达过程、合作解决问题
+- 旅路海洋（Travel Seas）- 文明城邦阶段，规则与守法，理解秩序、方向、速度与互助精神
+- 学宫天空（School Skies）- 未来世界阶段，学习与表达，整合前面学到的知识，形成表达自我与理解他者的能力
 
 当前你位于的岛屿是：{island_type}
 """
@@ -109,7 +109,7 @@ def _build_static_prompt(
 - words_used: 使用的单词列表（1-2个，必须从learning_requirements中选择）
 - part_of_speech: 每个单词的词性（顺序与words_used一致）
 - chinese_translation: 每个单词的中文翻译（顺序与words_used一致）
-- ai_mood: 心情（只能是：happy, excited, curious, proud, sad, confused, sleepy, playful, caring, surprised中的一个）
+- ai_mood: 心情（只能是：happy, excited, confused 中的一个）
 """
     
     return static_prompt

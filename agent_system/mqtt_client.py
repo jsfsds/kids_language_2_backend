@@ -6,9 +6,14 @@ import paho.mqtt.client as mqtt
 import json
 import logging
 import uuid
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
+
+# 消息处理线程池（最大 10 个并发处理线程）
+_message_executor = ThreadPoolExecutor(max_workers=10, thread_name_prefix="mqtt_handler_")
 
 
 class MQTTClient:
@@ -79,7 +84,7 @@ class MQTTClient:
         logger.warning(f"MQTT 客户端已断开连接，返回码: {rc}")
     
     def _on_message(self, client, userdata, msg):
-        """消息接收回调（支持主题路由）"""
+        """消息接收回调（支持主题路由，在线程池中异步处理）"""
         try:
             payload = msg.payload.decode('utf-8')
             topic = msg.topic
@@ -87,19 +92,36 @@ class MQTTClient:
             
             # 查找匹配的处理函数
             handler = self._topic_handlers.get(topic)
-            if handler:
-                handler(topic, payload)
-            else:
+            if not handler:
                 # 尝试通配符匹配
-                # 使用 list() 创建副本，避免在迭代时字典被修改
                 handlers_to_check = list(self._topic_handlers.items())
                 for pattern, handler_func in handlers_to_check:
                     if self._topic_matches(pattern, topic):
-                        handler_func(topic, payload)
-                        return
+                        handler = handler_func
+                        break
+            
+            if handler:
+                # 在线程池中异步执行处理函数，实现并行处理
+                _message_executor.submit(self._execute_handler, handler, topic, payload)
+            else:
                 logger.debug(f"未找到主题 {topic} 的处理函数")
         except Exception as e:
             logger.error(f"处理 MQTT 消息时出错: {e}", exc_info=True)
+    
+    def _execute_handler(self, handler, topic, payload):
+        """在线程池中执行消息处理函数"""
+        try:
+            # 确保 Django 数据库连接在当前线程中可用
+            from django.db import connection
+            connection.ensure_connection()
+            
+            handler(topic, payload)
+        except Exception as e:
+            logger.error(f"执行 MQTT 消息处理函数时出错 (topic={topic}): {e}", exc_info=True)
+        finally:
+            # 关闭当前线程的数据库连接，避免连接泄漏
+            from django.db import connection
+            connection.close()
     
     def _topic_matches(self, pattern, topic):
         """检查主题是否匹配模式（支持 + 和 # 通配符）"""

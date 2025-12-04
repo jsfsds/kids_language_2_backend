@@ -4,6 +4,7 @@ MQTT 消息处理器
 """
 import json
 import logging
+import threading
 from django.db import transaction
 from django.utils import timezone
 from user_system.models import User, UserStudyPlan, UserOngoingPlan
@@ -14,6 +15,77 @@ from .agents.word_mastery_agent import invoke_word_mastery_agent
 from .agents.conversation_summary_agent import invoke_conversation_summary_agent
 
 logger = logging.getLogger(__name__)
+
+# ============== 防重复请求锁机制 ==============
+# 存储每个 (device_id, topic_type) 的处理锁
+_processing_locks = {}
+# 保护 _processing_locks 字典的互斥锁
+_locks_mutex = threading.Lock()
+
+
+def _get_processing_lock(device_id: str, topic_type: str) -> threading.Lock:
+    """
+    获取或创建指定设备和主题类型的处理锁
+    
+    Args:
+        device_id: 设备ID
+        topic_type: 主题类型（如 'agent_type', 'object_detected', 'user_response'）
+    
+    Returns:
+        threading.Lock: 对应的锁对象
+    """
+    key = (device_id, topic_type)
+    with _locks_mutex:
+        if key not in _processing_locks:
+            _processing_locks[key] = threading.Lock()
+        return _processing_locks[key]
+
+
+def _try_acquire_lock(device_id: str, topic_type: str) -> bool:
+    """
+    尝试获取处理锁（非阻塞）
+    
+    Args:
+        device_id: 设备ID
+        topic_type: 主题类型
+    
+    Returns:
+        bool: 是否成功获取锁
+    """
+    lock = _get_processing_lock(device_id, topic_type)
+    return lock.acquire(blocking=False)
+
+
+def _release_lock(device_id: str, topic_type: str):
+    """
+    释放处理锁
+    
+    Args:
+        device_id: 设备ID
+        topic_type: 主题类型
+    """
+    lock = _get_processing_lock(device_id, topic_type)
+    try:
+        lock.release()
+    except RuntimeError:
+        # 锁已被释放，忽略
+        pass
+
+
+def _is_processing(device_id: str, topic_type: str) -> bool:
+    """
+    检查指定设备和主题类型是否正在处理中
+    
+    Args:
+        device_id: 设备ID
+        topic_type: 主题类型
+    
+    Returns:
+        bool: 是否正在处理中
+    """
+    lock = _get_processing_lock(device_id, topic_type)
+    return lock.locked()
+# ============== 防重复请求锁机制结束 ==============
 
 
 def _send_response(device_id, status, message, island_type=None, device_battery=None):
@@ -512,7 +584,7 @@ def handle_device_object_detected(topic, payload):
     
     响应主题: server/device/{device_id}/object_detected/response
     响应格式: {
-        "status": "success" | "error",
+        "status": "success" | "error" | "busy",
         "message": "string",
         "device_id": "string",
         "agent_data": {
@@ -533,6 +605,7 @@ def handle_device_object_detected(topic, payload):
     """
     device_id = None
     object_name = None
+    lock_acquired = False
     
     try:
         # 解析 JSON 消息
@@ -544,6 +617,13 @@ def handle_device_object_detected(topic, payload):
             logger.error("收到 device/object_detected 消息，但缺少 device_id")
             _send_object_detected_response("unknown", "error", "缺少 device_id 字段")
             return
+        
+        # 防重复请求检查
+        if not _try_acquire_lock(device_id, "object_detected"):
+            logger.warning(f"设备 {device_id} 的 object_detected 请求正在处理中，拒绝重复请求")
+            _send_object_detected_response(device_id, "busy", "请求正在处理中，请稍后重试")
+            return
+        lock_acquired = True
         
         if not object_name:
             logger.error(f"收到 device/object_detected 消息，但缺少 object_name (device_id: {device_id})")
@@ -760,6 +840,10 @@ def handle_device_object_detected(topic, payload):
             _send_object_detected_response(device_id, "error", f"处理消息时出错: {str(e)}")
         else:
             _send_object_detected_response("unknown", "error", f"处理消息时出错: {str(e)}")
+    finally:
+        # 释放锁
+        if lock_acquired and device_id:
+            _release_lock(device_id, "object_detected")
 
 
 def handle_device_agent_type(topic, payload):
@@ -775,7 +859,7 @@ def handle_device_agent_type(topic, payload):
     
     响应主题: server/device/{device_id}/agent_type/response
     响应格式: {
-        "status": "success" | "error",
+        "status": "success" | "error" | "busy",
         "message": "string",
         "device_id": "string",
         "island_type": "string" (仅在成功时包含),
@@ -785,6 +869,7 @@ def handle_device_agent_type(topic, payload):
     device_id = None
     island_type = None
     device_battery = None
+    lock_acquired = False
     
     try:
         # 解析 JSON 消息
@@ -797,6 +882,13 @@ def handle_device_agent_type(topic, payload):
             logger.error("收到 device/agent_type 消息，但缺少 device_id")
             _send_response("unknown", "error", "缺少 device_id 字段")
             return
+        
+        # 防重复请求检查
+        if not _try_acquire_lock(device_id, "agent_type"):
+            logger.warning(f"设备 {device_id} 的 agent_type 请求正在处理中，拒绝重复请求")
+            _send_response(device_id, "busy", "请求正在处理中，请稍后重试")
+            return
+        lock_acquired = True
         
         if not island_type:
             logger.error(f"收到 device/agent_type 消息，但缺少 island_type (device_id: {device_id})")
@@ -848,6 +940,10 @@ def handle_device_agent_type(topic, payload):
             _send_response(device_id, "error", f"处理消息时出错: {str(e)}")
         else:
             _send_response("unknown", "error", f"处理消息时出错: {str(e)}")
+    finally:
+        # 释放锁
+        if lock_acquired and device_id:
+            _release_lock(device_id, "agent_type")
 
 
 def handle_device_user_response(topic, payload):
@@ -866,9 +962,12 @@ def handle_device_user_response(topic, payload):
         "discourse_marker": {"word": "string", "chinese_translation": "string"} | null,
         "adverb": {"word": "string", "chinese_translation": "string"} | null
     }
+    
+    响应状态码: "success" | "error" | "busy"
     """
     device_id = None
     conversation_id = None
+    lock_acquired = False
     
     try:
         # 解析 JSON 消息
@@ -889,6 +988,13 @@ def handle_device_user_response(topic, payload):
             logger.error("收到 device/user_response 消息，但缺少 device_id")
             _send_user_response_data_preparation("unknown", "error", "缺少 device_id 字段")
             return
+        
+        # 防重复请求检查
+        if not _try_acquire_lock(device_id, "user_response"):
+            logger.warning(f"设备 {device_id} 的 user_response 请求正在处理中，拒绝重复请求")
+            _send_user_response_data_preparation(device_id, "busy", "请求正在处理中，请稍后重试")
+            return
+        lock_acquired = True
         
         if conversation_id is None:
             logger.error(f"收到 device/user_response 消息，但缺少 conversation_id (device_id: {device_id})")
@@ -1218,6 +1324,10 @@ def handle_device_user_response(topic, payload):
             _send_user_response_data_preparation(device_id, "error", f"处理消息时出错: {str(e)}")
         else:
             _send_user_response_data_preparation("unknown", "error", f"处理消息时出错: {str(e)}")
+    finally:
+        # 释放锁
+        if lock_acquired and device_id:
+            _release_lock(device_id, "user_response")
 
 
 def handle_device_user_stop(topic, payload):
@@ -1232,7 +1342,7 @@ def handle_device_user_stop(topic, payload):
     
     响应主题: server/device/{device_id}/user_stop/response
     响应格式: {
-        "status": "success" | "error",
+        "status": "success" | "error" | "busy",
         "message": "string",
         "device_id": "string",
         "conversation_summary": "string" (仅在成功时包含)
@@ -1240,6 +1350,7 @@ def handle_device_user_stop(topic, payload):
     """
     device_id = None
     conversation_id = None
+    lock_acquired = False
     
     try:
         # 解析 JSON 消息
@@ -1251,6 +1362,13 @@ def handle_device_user_stop(topic, payload):
             logger.error("收到 device/user_stop 消息，但缺少 device_id")
             _send_user_stop_response("unknown", "error", "缺少 device_id 字段")
             return
+        
+        # 防重复请求检查
+        if not _try_acquire_lock(device_id, "user_stop"):
+            logger.warning(f"设备 {device_id} 的 user_stop 请求正在处理中，拒绝重复请求")
+            _send_user_stop_response(device_id, "busy", "请求正在处理中，请稍后重试")
+            return
+        lock_acquired = True
         
         if conversation_id is None:
             logger.error(f"收到 device/user_stop 消息，但缺少 conversation_id (device_id: {device_id})")
@@ -1353,4 +1471,8 @@ def handle_device_user_stop(topic, payload):
             _send_user_stop_response(device_id, "error", f"处理消息时出错: {str(e)}")
         else:
             _send_user_stop_response("unknown", "error", f"处理消息时出错: {str(e)}")
+    finally:
+        # 释放锁
+        if lock_acquired and device_id:
+            _release_lock(device_id, "user_stop")
 
