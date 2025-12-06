@@ -287,3 +287,42 @@ python manage.py migrate
 原 MQTT 回调是串行执行的（单线程），导致第二个请求会等第一个完成后才处理，锁机制无效。
 修改后消息在线程池中并行处理，锁机制才能正确拦截重复请求。
 
+---
+
+### Agent响应增加islands_progress字段（2024-12-04）
+
+#### 变更内容
+在Agent生成结果的响应中添加 `islands_progress` 字段，与数据准备阶段的响应保持一致。
+
+#### 影响的接口
+- 接口 I：`server/device/{device_id}/object_detected/agent_response`
+- 接口 II：`server/device/{device_id}/user_response/agent_response`
+
+#### 响应字段变更
+两个Agent响应主题新增 `islands_progress` 字段：
+```json
+"islands_progress": [
+    {
+        "island_inner_id": 1,
+        "learned_percentage": "50.00",
+        "is_locked": false
+    },
+    {
+        "island_inner_id": 2,
+        "learned_percentage": "0.00",
+        "is_locked": true
+    }
+] | null
+```
+
+#### 文件修改
+- `agent_system/mqtt_handlers.py`：
+  - `_process_agent_response` 函数新增查询 `islands_progress` 的逻辑
+  - 在返回的 `response_data` 中添加 `islands_progress` 字段
+- `.docs/APIdoc/agent_API.md`：更新两个Agent响应主题的文档，添加 `islands_progress` 字段说明
+
+#### 说明
+- `islands_progress` 字段格式与数据准备阶段的响应相同
+- 如果用户没有激活的学习计划，该字段为 `null`
+- 硬件设备可以在Agent响应中直接获取学习进度信息，无需额外查询
+

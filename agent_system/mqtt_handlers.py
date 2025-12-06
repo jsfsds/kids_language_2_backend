@@ -379,7 +379,27 @@ def _process_agent_response(
             except Exception as e:
                 logger.error(f"查询单词词性时出错: {e}")
         
-        # 5. 构建响应数据
+        # 5. 查询用户所有激活的学习计划，获取各岛屿的 learned_percentage
+        islands_progress = []
+        try:
+            activated_plans = UserStudyPlan.objects.filter(
+                user_id=user_id,
+                is_activated=True
+            ).order_by('island_inner_id')
+            
+            for plan in activated_plans:
+                islands_progress.append({
+                    "island_inner_id": plan.island_inner_id,
+                    "learned_percentage": str(plan.learned_percentage),
+                    "is_locked": plan.is_locked
+                })
+            
+            if islands_progress:
+                logger.info(f"找到 {len(islands_progress)} 个激活的岛屿计划")
+        except Exception as e:
+            logger.warning(f"查询激活学习计划时出错: {e}")
+        
+        # 6. 构建响应数据
         response_data = {
             "conversation_id": conversation_id,
             "object_identification": agent_response.object_identification,
@@ -390,7 +410,8 @@ def _process_agent_response(
             "exclamation": part_of_speech_map['exclamation'],
             "discourse_marker": part_of_speech_map['discourse marker'],
             "adverb": part_of_speech_map['adverb'],
-            "mood_id": mood_id
+            "mood_id": mood_id,
+            "islands_progress": islands_progress if islands_progress else None
         }
         
         return response_data

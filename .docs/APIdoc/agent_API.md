@@ -246,7 +246,19 @@
         "word": "word",
         "chinese_translation": "中文翻译"
     } | null,
-    "mood_id": 1
+    "mood_id": 1,
+    "islands_progress": [
+        {
+            "island_inner_id": 1,
+            "learned_percentage": "50.00",
+            "is_locked": false
+        },
+        {
+            "island_inner_id": 2,
+            "learned_percentage": "0.00",
+            "is_locked": true
+        }
+    ] | null
 }
 ```
 
@@ -272,6 +284,11 @@
 - `discourse_marker`: 使用的语篇标记词信息对象，包含 `word`（单词）和 `chinese_translation`（中文翻译）。如果没有匹配的语篇标记词，则为 `null`
 - `adverb`: 使用的副词单词信息对象，包含 `word`（单词）和 `chinese_translation`（中文翻译）。如果没有匹配的副词，则为 `null`
 - `mood_id`: AI心情的ID（对应 `ai_mood` 表中的id）
+- `islands_progress`: 当前激活的所有岛屿学习进度数组，每个元素包含：
+  - `island_inner_id`: 岛屿序号
+  - `learned_percentage`: 学习进度百分比（字符串格式）
+  - `is_locked`: 是否锁定（`true` 表示锁定，`false` 表示已解锁）
+  - 如果用户没有激活的学习计划则为 `null`
 
 **词性字段说明：**
 - 词性字段（`verb`、`noun`、`adjective`、`exclamation`、`discourse_marker`、`adverb`）会根据Agent返回的 `words_used`、`part_of_speech` 和 `chinese_translation` 在 `user_ongoing_plan` 表中查询匹配
@@ -310,7 +327,8 @@
 - Agent使用PostgreSQL作为checkpointer，保持对话上下文记忆
 - `object_identification` 可能由Agent创造性地生成，符合"物国"世界观
 - `message` 字段包含简单、清晰、符合儿童认知水平的英语表达
-- `ai_mood` 只能是以下选项之一：happy, excited, curious, proud, sad, confused, sleepy, playful, caring, surprised
+- `ai_mood` 只能是以下选项之一：happy, excited, confused
+- `islands_progress` 字段包含当前激活的所有岛屿学习进度，格式与接口I的数据准备响应相同
 
 ---
 
@@ -495,7 +513,19 @@
         "word": "word",
         "chinese_translation": "中文翻译"
     } | null,
-    "mood_id": int
+    "mood_id": int,
+    "islands_progress": [
+        {
+            "island_inner_id": 1,
+            "learned_percentage": "50.00",
+            "is_locked": false
+        },
+        {
+            "island_inner_id": 2,
+            "learned_percentage": "0.00",
+            "is_locked": true
+        }
+    ] | null
 }
 ```
 
@@ -518,7 +548,7 @@
   - 如果没有单词需要判断，该字段为 `null`
 
 第二个响应（Agent生成结果）：
-- 格式和字段说明同接口I的最终响应
+- 格式和字段说明同接口I的最终响应，包含 `islands_progress` 字段
 
 **单词掌握度判断说明：**
 - 使用独立的单词掌握度判断Agent（`word_mastery_agent`）
