@@ -66,8 +66,16 @@ class AfterGuardrailsMiddleware(AgentMiddleware):
         if not isinstance(last_message, AIMessage):
             return None
 
-        # 获取消息内容（可能在 content 或 tool_calls 中）
+        # 获取消息内容：优先从 content，若为空则从 tool_calls 提取
+        # （使用 ToolStrategy 结构化输出时，实际文本在 tool_calls.args.ai_message 中）
         ai_content = last_message.content if last_message.content else ""
+
+        if not ai_content and hasattr(last_message, "tool_calls") and last_message.tool_calls:
+            for tc in last_message.tool_calls:
+                args = tc.get("args", {})
+                if isinstance(args, dict) and "ai_message" in args:
+                    ai_content = str(args["ai_message"])
+                    break
 
         # 如果内容为空或太短，跳过检查
         if not ai_content or len(ai_content.strip()) < 5:

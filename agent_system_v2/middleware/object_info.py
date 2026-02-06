@@ -17,6 +17,15 @@ from langchain.messages import SystemMessage
 
 logger = logging.getLogger(__name__)
 
+# LangSmith 追踪支持
+try:
+    from langsmith import traceable as _traceable
+except ImportError:
+    def _traceable(**kwargs):
+        def _decorator(func):
+            return func
+        return _decorator
+
 
 class ObjectInfoMiddleware(AgentMiddleware):
     """
@@ -26,6 +35,7 @@ class ObjectInfoMiddleware(AgentMiddleware):
     最终将物体身份、描述、章节信息拼接到 system message。
     """
 
+    @_traceable(name="ObjectInfoMiddleware", run_type="chain")
     def wrap_model_call(
         self,
         request: ModelRequest,
@@ -77,7 +87,6 @@ class ObjectInfoMiddleware(AgentMiddleware):
                 description_english = f"A friendly {object_name} from Thingdom."
 
         # 查询章节描述信息
-        chapter_name = self._get_chapter_name(chapter_type)
         chapter_description = self._get_chapter_description(chapter_type)
 
         # 构建动态 system prompt 片段
@@ -86,7 +95,6 @@ class ObjectInfoMiddleware(AgentMiddleware):
             object_identification=object_identification,
             object_identification_english=object_identification_english,
             description_english=description_english,
-            chapter_name=chapter_name,
             chapter_type=chapter_type,
             chapter_description=chapter_description,
         )
@@ -98,18 +106,6 @@ class ObjectInfoMiddleware(AgentMiddleware):
         new_system_message = SystemMessage(content=new_content)
 
         return handler(request.override(system_message=new_system_message))
-
-    @staticmethod
-    def _get_chapter_name(chapter_type: str) -> str:
-        """获取章节中文名"""
-        chapter_name_map = {
-            "fruit": "果灵平原",
-            "animal": "兽灵森林",
-            "food": "味匠山崖",
-            "travel": "旅路海洋",
-            "school": "学宫天空",
-        }
-        return chapter_name_map.get(chapter_type, chapter_type)
 
     @staticmethod
     def _get_chapter_description(chapter_type: str) -> str:
@@ -140,18 +136,17 @@ class ObjectInfoMiddleware(AgentMiddleware):
         object_identification: str,
         object_identification_english: str,
         description_english: str,
-        chapter_name: str,
         chapter_type: str,
         chapter_description: str,
     ) -> str:
         """构建物体信息动态 prompt"""
         return f"""
 #### 当前章节
-你位于：{chapter_name}
+你生活在：{chapter_type}
 {chapter_description}
 
-#### 当前交互物体信息
-你现在扮演的是：{object_identification_english}（{object_identification}）
-角色简介：{description_english}
-儿童接触到的实际物体是：{object_name}
+#### 你扮演的角色
+你的名字是：{object_identification_english}（{object_identification}）
+关于你：{description_english}
+小朋友接触到的实际物体是：{object_name}
 """

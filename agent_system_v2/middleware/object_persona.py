@@ -26,6 +26,15 @@ PERSONAS_DIR = os.path.join(
     "personas"
 )
 
+# LangSmith 追踪支持
+try:
+    from langsmith import traceable as _traceable
+except ImportError:
+    def _traceable(**kwargs):
+        def _decorator(func):
+            return func
+        return _decorator
+
 
 class ObjectPersonaMiddleware(AgentMiddleware):
     """
@@ -35,6 +44,7 @@ class ObjectPersonaMiddleware(AgentMiddleware):
     如果 conversation 还没有分配人格，则随机抽取一个。
     """
 
+    @_traceable(name="ObjectPersonaMiddleware", run_type="chain")
     def wrap_model_call(
         self,
         request: ModelRequest,
@@ -46,6 +56,16 @@ class ObjectPersonaMiddleware(AgentMiddleware):
         object_persona = context.get("object_persona")
         conversation_id = context.get("conversation_id")
 
+        return self._process_persona(object_persona, conversation_id, request, handler)
+
+    def _process_persona(
+        self,
+        object_persona: int | None,
+        conversation_id: int | None,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], ModelResponse],
+    ) -> ModelResponse:
+        """处理人格特质的核心逻辑"""
         # 如果 object_persona 为空，随机抽取
         if not object_persona:
             object_persona = random.randint(1, 12)

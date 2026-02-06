@@ -30,15 +30,24 @@ class NamingAgentResponse(BaseModel):
 class MainAgentResponse(BaseModel):
     """主 Agent 的结构化输出（使用 ToolStrategy）"""
     ai_message: str = Field(
-        description="AI生成的英文对话文本，简短自然，不超过2-3个短句（总计不超过30个英文单词）"
+        description="你的英文回复，1-2个简短句子，总计不超过20个英文单词"
     )
     words_used_id: list[int] = Field(
         default_factory=list,
-        description="本轮使用的候选词 word_id 列表（来自 StudyMiddleware 候选池，可为空列表）"
+        description=(
+            "你在本轮回复中实际使用了哪些候选词汇？"
+            "填入这些词汇的 word_id 数字列表。"
+            "例如回复中包含了 apple(word_id=41) 和 banana(word_id=42)，则填 [41, 42]。"
+            "如果没有使用任何候选词，则填 []。"
+        ),
     )
     ai_mood: str = Field(
         default="happy",
-        description="AI当前心情：happy / excited / curious / encouraging / playful"
+        description=(
+            "Your current mood. "
+            "MUST be one of the mood options listed in the system prompt. "
+            "Do NOT invent new values."
+        ),
     )
 
 

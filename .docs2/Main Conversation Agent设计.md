@@ -66,12 +66,12 @@ SummarizationMiddleware：https://reference.langchain.com/python/langchain/middl
 8.  @after_model的AfterGuardrailsMiddleware（自定义Guardrails middleware），校验模型生成内容是否合法且正常，使用glm-4-flash模型
 
 #### 上下文记忆
-使用PostgreSQL自动托管，thread_id就使用conversation_id!
+使用PostgreSQL自动托管，thread_id就使用thread_{conversation_id}
 
 ### Structured Ouput
 需要包含以下字段：
     ai_message（agent的回复消息）;
-    words_used_id（是studymiddleware中给出来的）;
+    word_id（是studymiddleware中给出来的）;
     ai_mood
 
 ### Django在Structured Ouput后的处理
