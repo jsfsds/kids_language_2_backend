@@ -29,4 +29,5 @@ urlpatterns = [
     # 应用级 URL
     path("api/user/", include("user_system.urls")),
     path("api/agent/", include("agent_system.urls")),
+    path("api/v2/agent/", include("agent_system_v2.urls")),
 ]

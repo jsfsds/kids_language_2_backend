@@ -20,7 +20,7 @@ urlpatterns = [
     # 字典相关
     path("dictionaries/", views.get_dictionaries, name="get_dictionaries"),
     path("dictionaries/<int:dict_id>/words/", views.get_dictionary_words, name="get_dictionary_words"),
-    path("dictionaries/<int:dict_id>/islands/words/", views.get_dictionary_island_words, name="get_dictionary_island_words"),
+    path("dictionaries/<int:dict_id>/chapters/words/", views.get_dictionary_chapter_words, name="get_dictionary_chapter_words"),
     
     # 学习计划相关
     path("study-plan/select/", views.select_study_plan, name="select_study_plan"),

@@ -15,6 +15,11 @@ class AgentSystemConfig(AppConfig):
     def ready(self):
         """应用启动时执行"""
         global _initialized
+
+        # ===== 旧版 agent_system MQTT 已禁用，由 agent_system_v2 接管 =====
+        logger.info("Agent System (旧版) MQTT 已禁用，跳过初始化")
+        return
+        # ===== 以下代码暂时不执行 =====
         
         # 防止重复初始化（Django开发服务器会重载导致ready()被调用多次）
         if _initialized:

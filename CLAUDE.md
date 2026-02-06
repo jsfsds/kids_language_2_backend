@@ -4,27 +4,48 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a backend Django REST API for a children's second language learning platform. The system integrates AI-powered conversational agents with physical educational toys via MQTT communication. Children learn English through interactive conversations with AI agents set in a fantasy world theme ("Little Kingdom" with 5 learning islands).
+This is a Django 5.2 backend for a children's second language learning system with IoT device integration via MQTT and AI-powered conversational agents using LangChain/LangGraph.
 
-## Common Commands
+## Common Development Commands
 
-### Development
+### Environment Setup
 ```bash
-# Run development server
-python manage.py runserver
+# Create virtual environment
+python -m venv venv
+venv\Scripts\activate     # Windows
+source venv/bin/activate  # Linux/macOS
 
-# Apply database migrations
+# Install dependencies
+pip install -r requirements.txt
+
+# Create .env from template (see .docs/envexample.md)
+cp .docs/envexample.md .env
+```
+
+### Database Operations
+```bash
+# Run migrations (dual database setup)
 python manage.py migrate
 
 # Create superuser for admin access
 python manage.py createsuperuser
-
-# Run tests
-python manage.py test
 ```
 
-### Code Quality
+### Development Server
 ```bash
+# Start Django development server (auto-initializes MQTT client)
+python manage.py runserver
+
+# Access points:
+# - API: http://localhost:8000/
+# - Admin: http://localhost:8000/admin/
+```
+
+### Testing & Code Quality
+```bash
+# Run tests
+python manage.py test
+
 # Format code
 black .
 
@@ -32,119 +53,157 @@ black .
 flake8 .
 ```
 
-### Production
+### Production Deployment
 ```bash
-# Start with Gunicorn (production)
+# Start with Gunicorn using config file
 gunicorn -c kids_language_2/gunicorn_config.py kids_language_2.wsgi:application
 ```
 
-## Architecture
+## High-Level Architecture
 
-### Django Apps Structure
+### Dual Database System
 
-**user_system/** - User management and learning data
-- Models: User, Dictionary, Word, UserStudyPlan, UserOngoingPlan
-- API views for user CRUD, learning plan management
-- Vocabulary dictionary with hierarchical structure (Dictionary → Word → WordMeaning)
+The project uses **two PostgreSQL databases** managed by `kids_language_2/db_router.py`:
 
-**agent_system/** - AI agents and MQTT communication
-- `agent_service.py` - Main agent orchestration using LangChain/LangGraph
-- `mqtt_client.py` - MQTT connection management (paho-mqtt)
-- `mqtt_handlers.py` - MQTT message processing with device-level locking
-- `agents/` - Individual agent implementations:
-  - `conversation_summary_agent.py` - Generates Chinese summaries for parents
-  - `word_mastery_agent.py` - Evaluates vocabulary mastery from child responses
-- Models: Conversation, Message, LongTermMemory, PresetObjectIdentification
+- **`kid_language_4` (default)**: `user_system`, `agent_system_v2`, Django apps
+- **`kid_language_3` (legacy)**: `agent_system` (v1, read-only legacy)
 
-### Agent System Design
+The router automatically routes queries based on app label. When running migrations, agent_system writes to legacy DB, while all other apps write to default.
 
-Three-layer agent architecture:
-1. **Main Conversation Agent** - Generates English conversations based on child's learning plan and island type
-2. **Word Mastery Agent** - Assesses child's responses for vocabulary mastery
-3. **Conversation Summary Agent** - Creates Chinese summaries for parent review
+### AI Agent System (agent_system_v2)
 
-Key architectural principles:
-- Agents do NOT query the database directly - all data passed via structured inputs
-- All agents use Pydantic models for structured JSON responses
-- PostgreSQL Checkpointer for LangGraph conversation state persistence
-- LangGraph state machines for agent orchestration
+The AI system uses **LangGraph** for state machine orchestration with multiple specialized agents:
 
-### MQTT Communication
+1. **Main Agent** (`agent_system_v2/agents/main_agent.py`): Core conversational agent with:
+   - LangGraph state machine for conversation management
+   - Middleware pipeline: input validation → context enrichment → agent execution → output validation
+   - Streaming token output
+   - PostgreSQL-based checkpoint persistence for conversation state
 
-**Subscribed topics (device → server):**
-- `device/agent_type` - Device announces agent type
-- `device/object_detected` - Trigger conversation when object scanned
-- `device/user_response` - Child's voice/text response
-- `device/user_stop` - User stops conversation
+2. **Word Mastery Agent** (`agent_system_v2/agents/word_mastery_agent.py`): Evaluates child's word mastery based on:
+   - Cognition (recognition)
+   - Usage (application)
+   - Fluency
+   - Confidence score
+   - Thresholds: confidence >= 0.55 AND mastery_score >= 0.65
 
-**Response topics (server → device):**
-- `server/device/{device_id}/{topic}/response`
+3. **Summary Agent** (`agent_system_v2/agents/summary_agent.py`): Updates long-term memory with:
+   - Personality traits
+   - Interest topics
+   - Motivation triggers
+   - English level
 
-The MQTT client in `agent_system/mqtt_client.py` connects on Django app startup and maintains a persistent connection to EMQX broker.
+### MQTT Communication Flow
 
-### Fantasy World Theme
+The system communicates with physical toys via **EMQX MQTT Broker** on port 1883:
 
-The "Little Kingdom" concept is central to the system:
-- 5 islands represent different learning stages (island_type in User model)
-- System prompts dynamically generated based on island type
-- Object identification uses `PresetObjectIdentification` model to map real objects to fantasy identities
-- Progress tracking tied to island completion
+**Incoming Topics** (subscribed on startup in `agent_system_v2/apps.py`):
+- `device/agent_type` - Updates chapter_type and device_battery
+- `device/object_detected_v2` - Object recognition triggers conversation
+- `device/user_response_v2` - Child's response + word mastery evaluation
+- `device/user_stop_v2` - Conversation end + summary generation
 
-## External Services
+**Response Topics** (format: `server/device/{device_id}/{topic}/response_v2`):
+- Each incoming topic has a corresponding response topic
+- Streaming responses go to `{topic}/agent_response_v2`
 
-**PostgreSQL** (port 5432)
-- Database: `kids_language_db`
-- Schema managed via Django migrations
-- Also used as PostgreSQL Checkpointer for LangGraph
+**Important**: MQTT client auto-connects in `AgentSystemV2Config.ready()` when Django starts. The app initialization includes a global flag `_initialized` to prevent duplicate initialization during Django's auto-reload.
 
-**EMQX** (port 1883 for TCP, 8083 for WebSocket)
-- MQTT broker for device communication
-- Default credentials: admin/public (change in production)
-- Web UI at http://localhost:18083
+### Agent Middleware Pipeline
 
-**Siliconflow API** (DeepSeek-V3.1 model)
-- Base URL: https://api.siliconflow.cn/v1
-- API key required in `SILICONFLOW_API_KEY`
+Located in `agent_system_v2/middleware/`:
 
-**LangSmith** (optional)
-- Monitoring/tracing for LangChain
-- Configure via `LANGSMITH_API_KEY` if needed
+1. **Input Guardrails** (`after_guardrails.py`): Validates AI responses for safety and appropriateness
+2. **Children Info** (`children_info.py`): Enriches context with user data
+3. **Study Context** (`study.py`): Adds learning plan information
 
-## Environment Configuration
+The pipeline ensures all agent outputs are child-safe and contextually appropriate.
 
-Required `.env` variables:
-```
-DB_ENGINE=django.db.backends.postgresql
-DB_NAME=kids_language_db
+### Learning Progression System
+
+**Word Mastery States** (`user_system.models.UserOngoingPlan`):
+- `not_started` → `learning` (frozen 24h)
+- `learning` → `review_due` (frozen 3 days)
+- `review_due` → `mastered` (frozen forever)
+
+Scheduled tasks (`agent_system_v2/scheduled_tasks.py`) handle:
+- Thawing frozen words based on time thresholds
+- Updating `learned_percentage` on UserStudyPlan
+
+### Character/Persona System
+
+The "物国" (Object Kingdom) fantasy world has progressive learning islands with unique object personas. Each conversation has:
+- `object_name`: The detected object
+- `object_identification`: Chinese name
+- `object_identification_english`: English name
+- `object_persona`: Character personality (auto-generated by Naming Agent if missing)
+
+Persona definitions are in `agent_system_v2/personas/*.md` (numbered 1-12).
+
+### MQTT Message Locking
+
+`mqtt_handlers.py` implements a per-device, per-topic locking mechanism to prevent duplicate request processing:
+- Uses `threading.Lock()` stored in `_processing_locks` dict
+- Key: `(device_id, topic_type)` tuple
+- Non-blocking acquire: returns `False` if lock is held (returns "busy" status)
+
+## Configuration Files
+
+### Environment Variables (.env)
+
+Required configuration (see `.docs/envexample.md`):
+
+```env
+# Database
+DB_NAME=kid_language_4
 DB_USER=postgres
 DB_PASSWORD=your_password
 DB_HOST=localhost
 DB_PORT=5432
 
+# MQTT
 MQTT_BROKER_HOST=localhost
 MQTT_BROKER_PORT=1883
-MQTT_BROKER_USERNAME=
-MQTT_BROKER_PASSWORD=
 
+# AI Model (Siliconflow/DeepSeek)
 SILICONFLOW_API_KEY=your_api_key
 SILICONFLOW_API_BASE=https://api.siliconflow.cn/v1
 
-DB_URI=postgresql://postgres:password@localhost:5432/kids_language_db?sslmode=disable
+# LangChain Context Storage
+DB_URI=postgresql://postgres:password@localhost:5432/kid_language_4?sslmode=disable
 
-SECRET_KEY=your_secret_key
-DEBUG=True/False
-ALLOWED_HOSTS=localhost,127.0.0.1
+# LangSmith (optional)
+LANGSMITH_API_KEY=xxx
+LANGSMITH_TRACING=true
+LANGSMITH_PROJECT=kid_language
 ```
 
-## Development Notes
+### Django Settings
 
-- The MQTT client connects automatically when Django app starts - check logs for "MQTT 客户端已连接"
-- Agent system uses structured Pydantic outputs exclusively - do not add unstructured LLM responses
-- Long-term memory records are created on first conversation interaction (not an error if missing initially)
-- Fantasy object identities map to real objects via `PresetObjectIdentification` model
-- User's current island and study plan determine conversation content and difficulty
+- Custom User model: `user_system.User` (UUID primary key)
+- JWT authentication via Simple JWT
+- CORS configured for frontend origins
+- Time zone: Asia/Shanghai
 
-## API Documentation
+## Key Entry Points
 
-- User System API: `.docs/APIdoc/user_API.md`
-- Agent System API: `.docs/APIdoc/agent_API.md`
+1. **User Management**: `user_system/views.py` - device binding, study plans, authentication
+2. **Agent System**: `agent_system_v2/mqtt_handlers.py` - MQTT message handlers trigger agent workflows
+3. **Agent Implementation**: `agent_system_v2/agents/` - LangGraph state machines
+4. **Middleware**: `agent_system_v2/middleware/` - Input/output validation and context enrichment
+
+## Testing MQTT
+
+Use **MQTTX Web** (https://mqttx.app/web) or similar WebSocket client:
+- Connection: `ws://localhost:8083/mqtt`
+- Subscribe: `server/device/{device_id}/*/response_v2`
+- Publish: `device/object_detected_v2`, `device/user_response_v2`, etc.
+
+## Important Notes
+
+- **MQTT auto-connects on Django startup** - ensure EMQX is running before starting Django
+- **Dual database routing** - always check which app you're working with when writing queries
+- **Streaming responses** - Agent output is streamed token-by-token via MQTT
+- **Frozen words** - Words freeze after being assessed; scheduled tasks thaw them based on time
+- **Long-term memory** - Summary Agent updates `LongtermMemory` records per conversation
+- **Guardrails** - All AI responses pass through safety validation before being sent
