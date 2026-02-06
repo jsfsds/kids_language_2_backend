@@ -1,9 +1,10 @@
 """
 AfterGuardrailsMiddleware
-在模型输出后校验生成内容是否安全、适合儿童
+在 Agent 完成后校验生成内容是否安全、适合儿童
 使用 glm-4-flash 轻量模型进行 model-based 检测
 
-Hook: @after_model + can_jump_to=["end"]
+Hook: @after_agent + can_jump_to=["end"]
+（使用 after_agent 而非 after_model，确保 ToolStrategy 处理完后再检查）
 """
 import logging
 from typing import Any
@@ -36,7 +37,7 @@ class AfterGuardrailsMiddleware(AgentMiddleware):
     """
     输出安全校验 Middleware
 
-    在模型每次输出后使用 glm-4-flash 校验生成内容：
+    在 Agent 完成后使用 glm-4-flash 校验生成内容：
     - 如果输出安全，不做任何操作
     - 如果输出不安全，替换消息内容并跳转到 end
     """
@@ -57,25 +58,32 @@ class AfterGuardrailsMiddleware(AgentMiddleware):
         return self._safety_model
 
     @hook_config(can_jump_to=["end"])
-    def after_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
-        """在模型输出后校验内容安全性"""
+    def after_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
+        """在 Agent 完成后校验输出内容安全性"""
         if not state.get("messages"):
             return None
 
-        last_message = state["messages"][-1]
-        if not isinstance(last_message, AIMessage):
-            return None
+        # 从消息列表中向后搜索最近的 AIMessage
+        ai_content = ""
+        for msg in reversed(state["messages"]):
+            if not isinstance(msg, AIMessage):
+                continue
 
-        # 获取消息内容：优先从 content，若为空则从 tool_calls 提取
-        # （使用 ToolStrategy 结构化输出时，实际文本在 tool_calls.args.ai_message 中）
-        ai_content = last_message.content if last_message.content else ""
+            # 优先从 tool_calls 提取 ai_message（ToolStrategy 场景）
+            if hasattr(msg, "tool_calls") and msg.tool_calls:
+                for tc in msg.tool_calls:
+                    args = tc.get("args", {})
+                    if isinstance(args, dict) and "ai_message" in args:
+                        ai_content = str(args["ai_message"])
+                        break
 
-        if not ai_content and hasattr(last_message, "tool_calls") and last_message.tool_calls:
-            for tc in last_message.tool_calls:
-                args = tc.get("args", {})
-                if isinstance(args, dict) and "ai_message" in args:
-                    ai_content = str(args["ai_message"])
-                    break
+            # 如果 tool_calls 里没找到，用 content
+            if not ai_content and msg.content:
+                ai_content = msg.content
+
+            # 找到就停
+            if ai_content:
+                break
 
         # 如果内容为空或太短，跳过检查
         if not ai_content or len(ai_content.strip()) < 5:

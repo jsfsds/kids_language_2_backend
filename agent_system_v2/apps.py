@@ -47,6 +47,8 @@ class AgentSystemV2Config(AppConfig):
             from .mqtt_handlers import (
                 handle_device_agent_type,
                 handle_object_detected_v2,
+                handle_user_response_v2,
+                handle_user_stop_v2,
             )
 
             # 连接 MQTT Broker
@@ -76,10 +78,32 @@ class AgentSystemV2Config(AppConfig):
                 callback=handle_object_detected_v2,
             )
 
+            # 订阅 device/user_response_v2 主题（儿童回复 + Word Mastery Agent）
+            mqtt_client_v2.subscribe(
+                topic="device/user_response_v2",
+                qos=1,
+                callback=handle_user_response_v2,
+            )
+
+            # 订阅 device/user_stop_v2 主题（对话结束 + Summary Agent）
+            mqtt_client_v2.subscribe(
+                topic="device/user_stop_v2",
+                qos=1,
+                callback=handle_user_stop_v2,
+            )
+
+            # 启动定时任务（冻结词解冻 + learned_percentage 更新）
+            try:
+                from .scheduled_tasks import start_scheduled_tasks
+                start_scheduled_tasks()
+            except Exception as e:
+                logger.error(f"启动定时任务失败: {e}", exc_info=True)
+
             _initialized = True
             logger.info(
                 "Agent System V2 应用已初始化，MQTT 主题订阅完成 "
-                "(device/agent_type, device/object_detected_v2)"
+                "(device/agent_type, device/object_detected_v2, "
+                "device/user_response_v2, device/user_stop_v2)"
             )
 
         except Exception as e:

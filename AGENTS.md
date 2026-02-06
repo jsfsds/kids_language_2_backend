@@ -1,38 +1,43 @@
-# Repository Guidelines
+ï»¿# Repository Guidelines
 
 ## Project Structure & Module Organization
-- `kids_language_2/` contains Django project settings, URL routing, and WSGI/ASGI entrypoints.
-- `agent_system/` and `user_system/` are the main apps; keep business logic in `views.py`, `models.py`, `serializers.py`, and `mqtt_*.py` modules.
-- `agent_system/agents/` stores LangChain-based agent implementations.
-- `agent_system_v2/` is a secondary app area; treat changes here as isolated and document impact clearly.
-- `*/migrations/` tracks schema history; keep migrations small and focused.
-- `.docs/APIdoc/` holds API references (`agent_API.md`, `user_API.md`) and must be updated when endpoints change.
+- Core Django project settings and URL routing live in `kids_language_2/` (`settings.py`, `urls.py`, `db_router.py`, `gunicorn_config.py`).
+- Domain apps:
+  - `user_system/` for auth, user profiles, and dictionary progress.
+  - `agent_system/` for legacy agent flows and MQTT integration.
+  - `agent_system_v2/` for current agent pipeline, middleware, personas, and v2 APIs.
+- Documentation and reference assets are in `.docs/` and `.docs/APIdoc/`.
+- Migrations are kept per app in each `migrations/` directory.
 
 ## Build, Test, and Development Commands
-- `python -m venv .venv` then `.venv\\Scripts\\activate` to create/activate the local environment (Windows).
-- `pip install -r requirements.txt` installs dependencies.
-- `python manage.py migrate` applies database migrations.
-- `python manage.py runserver` starts local development at `http://localhost:8000`.
-- `python manage.py test` runs Django test suites (`agent_system/tests.py`, `user_system/tests.py`).
-- `gunicorn -c kids_language_2/gunicorn_config.py kids_language_2.wsgi:application` runs a production-style server.
+- `python -m venv .venv` then `.venv\\Scripts\\activate` (Windows): create/activate local env.
+- `pip install -r requirements.txt`: install Django, DRF, LangChain, MQTT, and tooling.
+- `python manage.py migrate`: apply database migrations.
+- `python manage.py runserver`: start local API server at `http://localhost:8000`.
+- `python manage.py test`: run Django test suite.
+- `black .` and `flake8 .`: format and lint before opening a PR.
+- Production entrypoint: `gunicorn -c kids_language_2/gunicorn_config.py kids_language_2.wsgi:application`.
 
 ## Coding Style & Naming Conventions
-- Use 4-space indentation and follow PEP 8.
-- Use `snake_case` for functions/variables and `CamelCase` for classes/models.
-- Follow Django conventions for app layout and settings.
-- Run `black .` and `flake8 .` before committing.
+- Follow PEP 8 with 4-space indentation.
+- Use `snake_case` for modules/functions/variables, `PascalCase` for classes, and descriptive serializer/view names (e.g., `UserProfileSerializer`).
+- Keep API routes namespaced by app (`/api/user/`, `/api/agent/`, `/api/v2/agent/`).
+- Put environment-dependent values in `.env`; never hardcode secrets.
 
 ## Testing Guidelines
-- Use Django `TestCase` and place tests in each app¡¯s `tests.py`.
-- Add or update tests whenever API behavior, model fields, serializers, or MQTT handlers change.
-- Prefer explicit test names like `test_create_profile_returns_201`.
+- Use Django `TestCase`/DRF API tests for models, serializers, views, and auth behavior.
+- Prefer file names like `test_auth.py`, `test_agent_routes.py` if expanding beyond default `tests.py`.
+- Include regression tests for bug fixes and database-routing-sensitive changes.
 
 ## Commit & Pull Request Guidelines
-- Keep commit messages short and lowercase, matching existing history (for example: `update agent`, `updated docs`, `alpha v0.1.0`).
-- Keep PRs focused; include a summary, verification steps, and notes on migrations or `.env` changes.
-- If API behavior changes, update `.docs/APIdoc/` and call it out in the PR description.
+- Current history favors short messages (`update`, `updated ...`, `alpha x.y.z`). Keep messages brief but make scope explicit.
+- Recommended format: `type(scope): summary` (example: `fix(agent_v2): handle empty summary payload`).
+- PRs should include:
+  - clear change summary and affected app(s),
+  - linked issue/task,
+  - test/lint commands run and results,
+  - sample request/response when API behavior changes.
 
 ## Security & Configuration Tips
-- Never commit `.env`, secrets, or provider keys.
-- Add new environment variables to `.env.example` with safe placeholders.
-- Core external dependencies include PostgreSQL, EMQX (MQTT), and configured LLM providers.
+- Start from `.env.example`; keep `.env` local only.
+- Validate PostgreSQL and MQTT credentials before running migrations or agent services.

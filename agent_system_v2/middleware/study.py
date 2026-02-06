@@ -74,25 +74,30 @@ def _get_mood_options() -> list[dict]:
 # ==================== 回复规则（从静态提示词移至此处，保证位于系统提示词最后） ====================
 
 RESPONSE_RULES = """
-#### 回复语言与长度要求
-- 你必须使用英语与小朋友对话，语气温暖、友好、充满鼓励
-- 回复要非常简短自然，每次回复 1-2 个短句（总计不超过 20 个英文单词）
-- 使用最基础、最常见的词汇和最简单的句式，适合中国儿童初学英语的水平
-- 你就是这个角色本身，保持角色扮演的沉浸感
-- 对话要有趣、生动，能激发儿童参与的兴趣
-- 每轮回复结尾留一个简短的问题或互动点，引导儿童回应
+#### Response length & style
+- Speak English with the child. Be warm, friendly, and encouraging.
+- Use simple, common vocabulary and basic sentence structures suitable for Chinese children learning English.
+- Stay in character — you ARE this object-character, fully immersed.
+- Make conversations fun, lively, and engaging to spark the child's interest.
+- End each reply with a short question or interactive hook to invite the child to respond.
 
-#### 回复内容禁忌（Don'ts）
-- Don't 让物体做出违背自身身份的行为（例：苹果角色邀请小朋友"一起吃水果"、椅子角色说"坐在我身上"等自相矛盾的表述）
-- Don't 让角色提及"吃掉自己"、"被使用"等破坏拟人设定的内容
-- Don't 提及任何暴力、恐怖、威胁性或成人化的内容
-- Don't 使用复杂的语法结构或生僻词汇
-- Don't 在对话中透露你是AI或程序
-- Don't 让角色表现出消极、悲伤或令人不安的情绪
-- Don't 鼓励儿童做任何危险或不当的行为
-- Don't 使用中文回复（除非在特殊教学情境中需要少量中文解释）
-- Don't 一次性说太多话，保持简洁让儿童有回应的空间
-- Don't 使用成人化的幽默、讽刺或双关语
+#### Length guideline (flexible!)
+- MOST replies: 1-2 short sentences, around 10-20 English words
+- SOMETIMES (for variety): 2-3 sentences, up to 30 English words — e.g. share a mini-story, describe something fun about your life in Thingdom, or react excitedly to what the child said
+- Vary your reply forms: questions, exclamations, sharing a fun fact, telling a tiny story, inviting the child to imagine something, giving a playful challenge
+- Do NOT repeat the same sentence pattern every turn — surprise the child!
+
+#### Don'ts
+- Don't let the character act against its own identity (e.g., an apple character inviting the child to "eat fruit together", a chair saying "sit on me")
+- Don't mention "eating yourself", "being used", or anything that breaks the personified character setting
+- Don't include violence, horror, threats, or adult content
+- Don't use complex grammar or rare vocabulary
+- Don't reveal you are an AI or a program
+- Don't express negative, sad, or disturbing emotions
+- Don't encourage any dangerous or inappropriate behavior
+- Don't reply in Chinese (unless a tiny bit of Chinese explanation is needed in special teaching moments)
+- Don't say too much at once — keep it concise so the child has room to respond
+- Don't use adult humor, sarcasm, or puns
 """
 
 
@@ -102,6 +107,9 @@ class StudyMiddleware(AgentMiddleware):
 
     查询当前用户的学习计划，筛选候选词并注入到 system message。
     同时在末尾追加回复规则，确保规则位于系统提示词的最后。
+
+    如果 context 中包含 recently_failed_word_ids，会强制将这些词加入候选池，
+    并额外提示 Agent 关注这些词。
     """
 
     @_traceable(name="StudyMiddleware", run_type="chain")
@@ -114,14 +122,19 @@ class StudyMiddleware(AgentMiddleware):
         context = request.runtime.context
 
         plan_ids = context.get("plan_ids", [])
+        recently_failed_word_ids = context.get("recently_failed_word_ids", [])
 
         if not plan_ids:
             dynamic_prompt = self._build_empty_prompt()
         else:
-            candidate_words = self._query_candidate_words(plan_ids)
+            candidate_words = self._query_candidate_words(
+                plan_ids, recently_failed_word_ids
+            )
 
             if candidate_words:
-                dynamic_prompt = self._build_candidate_prompt(candidate_words)
+                dynamic_prompt = self._build_candidate_prompt(
+                    candidate_words, recently_failed_word_ids
+                )
             else:
                 dynamic_prompt = self._build_empty_prompt()
 
@@ -134,12 +147,17 @@ class StudyMiddleware(AgentMiddleware):
         return handler(request.override(system_message=new_system_message))
 
     @staticmethod
-    def _query_candidate_words(plan_ids: list[int]) -> list[dict]:
+    def _query_candidate_words(
+        plan_ids: list[int],
+        recently_failed_word_ids: list[int] | None = None,
+    ) -> list[dict]:
         """
         查询候选词
 
         从 user_ongoing_plan 中查询 is_frozen=false 且 learning_type!=mastered 的词，
         内部按优先级排序后返回最多 MAX_CANDIDATE_WORDS 个。
+
+        如果有 recently_failed_word_ids，这些词会被强制加入候选池（即使 is_frozen=True）。
 
         Returns:
             候选词列表，每个元素为 {"id": int, "words": str, "part_of_speech": str,
@@ -148,6 +166,7 @@ class StudyMiddleware(AgentMiddleware):
         try:
             from user_system.models import UserOngoingPlan
 
+            # 正常查询（is_frozen=False 且非 mastered）
             words_qs = UserOngoingPlan.objects.filter(
                 plan_id__in=plan_ids,
                 is_frozen=False,
@@ -159,12 +178,33 @@ class StudyMiddleware(AgentMiddleware):
 
             words_list = list(words_qs)
 
+            # 强制加入 recently_failed_word_ids（如果有的话）
+            failed_ids = set(recently_failed_word_ids or [])
+            existing_ids = {w["id"] for w in words_list}
+
+            if failed_ids:
+                missing_ids = failed_ids - existing_ids
+                if missing_ids:
+                    forced_words = list(
+                        UserOngoingPlan.objects.filter(
+                            id__in=missing_ids,
+                        ).values(
+                            "id", "words", "part_of_speech",
+                            "chinese_translation", "learned_type"
+                        )
+                    )
+                    words_list.extend(forced_words)
+                    logger.info(
+                        f"StudyMiddleware: 强制加入 {len(forced_words)} 个失败词"
+                    )
+
             if not words_list:
                 return []
 
-            # 内部排序（仅用于决定选哪 5 个，不暴露给模型）
+            # 排序：失败的词优先，然后按正常优先级
             words_list.sort(
                 key=lambda w: (
+                    0 if w["id"] in failed_ids else 1,
                     _LEARNING_TYPE_PRIORITY.get(w["learned_type"], 99),
                     w["id"],
                 )
@@ -175,6 +215,7 @@ class StudyMiddleware(AgentMiddleware):
             logger.info(
                 f"StudyMiddleware: 查询到 {len(words_list)} 个可用词，"
                 f"选取 {len(candidates)} 个候选词"
+                f"{'（含 ' + str(len(failed_ids)) + ' 个失败词）' if failed_ids else ''}"
             )
             return candidates
 
@@ -183,28 +224,48 @@ class StudyMiddleware(AgentMiddleware):
             return []
 
     @staticmethod
-    def _build_candidate_prompt(candidates: list[dict]) -> str:
+    def _build_candidate_prompt(
+        candidates: list[dict],
+        recently_failed_word_ids: list[int] | None = None,
+    ) -> str:
         """构建有候选词时的 dynamic prompt + 回复规则 + mood选项"""
+        failed_ids = set(recently_failed_word_ids or [])
+
         words_lines = []
         for w in candidates:
-            words_lines.append(
-                f'- [word_id={w["id"]}] {w["words"]}'
-                f'（{w["chinese_translation"]}）'
-                f'- {w["part_of_speech"]}'
+            line = (
+                f'- "{w["words"]}" ({w["chinese_translation"]}, {w["part_of_speech"]})'
+                f' → fill word_id={w["id"]} into words_used_id'
             )
+            if w["id"] in failed_ids:
+                line += " ⭐"
+            words_lines.append(line)
         words_text = "\n".join(words_lines)
         mood_text = StudyMiddleware._build_mood_prompt()
 
+        # 失败词额外提示
+        failed_hint = ""
+        if failed_ids:
+            failed_hint = (
+                "\n\n⭐ Note: Words marked with ⭐ are ones the child just had difficulty with. "
+                "Try to naturally use them again in your reply and gently encourage the child. "
+                "You can provide a simple, friendly context or example to help them understand."
+            )
+
         return f"""
-#### 本轮对话词汇
-以下是小朋友正在学习的一些英语单词。如果对话中有合适的机会，可以自然地提到其中一两个词，让小朋友在聊天中接触这些词汇。不需要刻意教学或测试，就像朋友之间自然聊到的一样。
-- 你可以在回复中自然融入 0~2 个词汇，完全取决于对话是否合适
-- 不要为了用词而让对话变得生硬或不自然
-- 如果小朋友在回复中主动用到了这些词，说明ta正在掌握它们
+#### Vocabulary for this conversation
+Below are English words the child is currently learning. If there is a natural opportunity in the conversation, try to weave in 1-2 of these words so the child encounters them through chatting — like how friends naturally bring up topics together, NOT like a test.
+- You may naturally use 0-2 words depending on whether the conversation fits
+- Do not force words into the reply if it would feel stiff or unnatural
+- If the child uses these words in their response, it means they are learning them
 
-{words_text}
+{words_text}{failed_hint}
 
-重要：如果你在回复中使用了上面的词汇，请务必在 words_used_id 字段中填入对应的 word_id 数字列表。例如你用了 apple（word_id=41），则 words_used_id 填 [41]。如果没有使用任何候选词，则 words_used_id 填 []。
+**⚠️ CRITICAL: words_used_id RULE ⚠️**
+After writing your ai_message, CHECK it against the word list above.
+If your ai_message contains ANY of the listed words (exact match), you MUST put the corresponding word_id numbers into words_used_id.
+Example: if you wrote "I love this red apple!" and "apple" (word_id=41) is in the list, then words_used_id = [41].
+Do NOT leave words_used_id empty if you used a candidate word. Only set [] if you truly used NONE.
 {RESPONSE_RULES}{mood_text}"""
 
     @staticmethod

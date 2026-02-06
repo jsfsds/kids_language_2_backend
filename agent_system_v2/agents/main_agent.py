@@ -22,6 +22,7 @@ from agent_system_v2.middleware.after_guardrails import AfterGuardrailsMiddlewar
 from agent_system_v2.middleware.object_info import ObjectInfoMiddleware
 from agent_system_v2.middleware.object_persona import ObjectPersonaMiddleware
 from agent_system_v2.middleware.study import StudyMiddleware
+from agent_system_v2.middleware.children_info import ChildrenInfoMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -120,10 +121,10 @@ def get_main_agent():
             ObjectInfoMiddleware(),                 # 2. 物体信息 + 命名 agent
             ObjectPersonaMiddleware(),              # 3. 人格模板
             StudyMiddleware(),                      # 4. 词汇候选池
-            # ChildrenInfoMiddleware(),             # 5. 占位，暂不启用
+            ChildrenInfoMiddleware(),               # 5. 儿童信息注入
             SummarizationMiddleware(                # 6. 上下文摘要
                 model=summarization_model,
-                trigger=("messages", 10),
+                trigger=[("messages", 6), ("tokens", 2000)],
                 keep=("tokens", 5000),
             ),
             AfterGuardrailsMiddleware(),           # 7. 输出校验 (glm-4-flash)

@@ -139,6 +139,7 @@ venv.bak/
 .claude
 .cursor
 
+
 # Spyder project settings
 .spyderproject
 .spyproject
@@ -183,6 +184,9 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 
+# Documentation folders
+.docs/
+.docs2/
 
 # Environment example files
 envexample.md

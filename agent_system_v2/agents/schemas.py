@@ -1,6 +1,6 @@
 """
 Pydantic 结构化输出 Schema
-定义主 Agent 和命名子 Agent 的输出格式
+定义主 Agent、命名子 Agent、Word Mastery Agent、Summary Agent 的输出格式
 """
 from pydantic import BaseModel, Field
 from typing import TypedDict
@@ -30,15 +30,20 @@ class NamingAgentResponse(BaseModel):
 class MainAgentResponse(BaseModel):
     """主 Agent 的结构化输出（使用 ToolStrategy）"""
     ai_message: str = Field(
-        description="你的英文回复，1-2个简短句子，总计不超过20个英文单词"
+        description=(
+            "Your English reply. Usually 1-2 short sentences (10-20 words), "
+            "occasionally 2-3 sentences (up to 30 words) for variety."
+        )
     )
     words_used_id: list[int] = Field(
         default_factory=list,
         description=(
-            "你在本轮回复中实际使用了哪些候选词汇？"
-            "填入这些词汇的 word_id 数字列表。"
-            "例如回复中包含了 apple(word_id=41) 和 banana(word_id=42)，则填 [41, 42]。"
-            "如果没有使用任何候选词，则填 []。"
+            "CRITICAL — MUST fill this field! "
+            "List the word_id integers of ANY candidate vocabulary words that appear in your ai_message. "
+            "Example: if your reply contains 'apple' (word_id=41) and 'red' (word_id=53), "
+            "then words_used_id = [41, 53]. "
+            "Do NOT leave empty if you used a word from the candidate list. "
+            "If you truly did not use any candidate word, set to []."
         ),
     )
     ai_mood: str = Field(
@@ -47,6 +52,75 @@ class MainAgentResponse(BaseModel):
             "Your current mood. "
             "MUST be one of the mood options listed in the system prompt. "
             "Do NOT invent new values."
+        ),
+    )
+
+
+# ==================== Word Mastery Agent 输出 ====================
+
+class WordEvaluation(BaseModel):
+    """单个单词的评估结果"""
+    word_id: int = Field(
+        description="The word_id being evaluated, must match one of the provided word IDs."
+    )
+    recognition: float = Field(
+        description="0-1 score: did the child recognize/understand this word in context?"
+    )
+    usage: float = Field(
+        description="0-1 score: did the child use this word correctly in their response?"
+    )
+    fluency: float = Field(
+        description="0-1 score: how naturally/fluently was the word used?"
+    )
+    confidence: float = Field(
+        description="0-1 score: how confident is this evaluation? Below 0.55 means insufficient evidence."
+    )
+
+
+class WordMasteryAgentResponse(BaseModel):
+    """Word Mastery Agent 的结构化输出"""
+    evaluations: list[WordEvaluation] = Field(
+        description="Per-word evaluation results. One entry for each word_id provided."
+    )
+
+
+# ==================== Summary Agent 输出 ====================
+
+class SummaryAgentResponse(BaseModel):
+    """Summary Agent 的结构化输出，用于更新 LongtermMemory"""
+    personality_traits: list[str] | None = Field(
+        default=None,
+        description=(
+            "Updated personality traits of the child (e.g. ['curious', 'shy', 'creative']). "
+            "Set to null if no update is needed. Only update when there is clear evidence "
+            "across multiple exchanges."
+        ),
+    )
+    interest_topics: list[str] | None = Field(
+        default=None,
+        description=(
+            "Updated interest topics of the child (e.g. ['animals', 'colors', 'space']). "
+            "Set to null if no update is needed."
+        ),
+    )
+    motivation_triggers: list[str] | None = Field(
+        default=None,
+        description=(
+            "What motivates this child to engage (e.g. ['praise', 'games', 'stories']). "
+            "Set to null if no update is needed."
+        ),
+    )
+    english_level: str | None = Field(
+        default=None,
+        description=(
+            "Child's English level: A (beginner), B (elementary), C (intermediate), D (advanced). "
+            "Set to null if no update is needed. Only change when there is strong evidence."
+        ),
+    )
+    update_reason: str = Field(
+        description=(
+            "Brief explanation of why fields were updated, or 'no update needed' if nothing changed. "
+            "Write in Chinese."
         ),
     )
 
@@ -66,3 +140,4 @@ class AgentContext(TypedDict):
     plan_ids: list[int]
     meet_count: int
     device_id: str
+    recently_failed_word_ids: NotRequired[list[int]]
