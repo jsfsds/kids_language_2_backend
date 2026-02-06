@@ -77,6 +77,7 @@ class ObjectInfoMiddleware(AgentMiddleware):
                 description_english = f"A friendly {object_name} from Thingdom."
 
         # 查询章节描述信息
+        chapter_name = self._get_chapter_name(chapter_type)
         chapter_description = self._get_chapter_description(chapter_type)
 
         # 构建动态 system prompt 片段
@@ -85,6 +86,7 @@ class ObjectInfoMiddleware(AgentMiddleware):
             object_identification=object_identification,
             object_identification_english=object_identification_english,
             description_english=description_english,
+            chapter_name=chapter_name,
             chapter_type=chapter_type,
             chapter_description=chapter_description,
         )
@@ -96,6 +98,18 @@ class ObjectInfoMiddleware(AgentMiddleware):
         new_system_message = SystemMessage(content=new_content)
 
         return handler(request.override(system_message=new_system_message))
+
+    @staticmethod
+    def _get_chapter_name(chapter_type: str) -> str:
+        """获取章节中文名"""
+        chapter_name_map = {
+            "fruit": "果灵平原",
+            "animal": "兽灵森林",
+            "food": "味匠山崖",
+            "travel": "旅路海洋",
+            "school": "学宫天空",
+        }
+        return chapter_name_map.get(chapter_type, chapter_type)
 
     @staticmethod
     def _get_chapter_description(chapter_type: str) -> str:
@@ -126,17 +140,18 @@ class ObjectInfoMiddleware(AgentMiddleware):
         object_identification: str,
         object_identification_english: str,
         description_english: str,
+        chapter_name: str,
         chapter_type: str,
         chapter_description: str,
     ) -> str:
         """构建物体信息动态 prompt"""
         return f"""
+#### 当前章节
+你位于：{chapter_name}
+{chapter_description}
+
 #### 当前交互物体信息
 你现在扮演的是：{object_identification_english}（{object_identification}）
 角色简介：{description_english}
 儿童接触到的实际物体是：{object_name}
-
-#### 当前章节
-你位于：{chapter_type}
-{chapter_description}
 """

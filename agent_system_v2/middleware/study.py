@@ -122,63 +122,26 @@ class StudyMiddleware(AgentMiddleware):
     @staticmethod
     def _build_candidate_prompt(candidates: list[dict]) -> str:
         """构建情况 A：候选词非空的 dynamic prompt"""
-        words_lines = []
-        for w in candidates:
-            words_lines.append(
-                f'- [word_id={w["id"]}] word="{w["words"]}", '
-                f'pos="{w["part_of_speech"]}", '
-                f'learning_type="{w["learned_type"]}"'
-            )
-        words_text = "\n".join(words_lines)
+        # 只展示可用词汇，不显示后端业务逻辑
+        if candidates:
+            words_text = ", ".join([f'"{w["words"]}"' for w in candidates])
+        else:
+            words_text = "(暂无)"
 
         return f"""
-【StudyMiddleware 注入上下文】
+本轮可用词汇：{words_text}
 
-你正在进行"儿童英语词汇学习"对话，本轮词汇考察规则如下：
+你可以选择使用这些词汇，也可以不使用。如果使用，请在对话中自然地融入，让学习过程像聊天一样轻松愉快。我们会根据小朋友的回复来判断他是否掌握了这些单词。
 
-1) 候选词来源
-- 仅来自当前学习计划中：is_frozen=false 且 learning_type!=mastered 的词。
-
-2) 候选词优先级
-- 优先级从高到低：review_due > learning > not_started。
-- 同优先级按"最近考察时间更久优先"（若无该信息则按 word_id 升序）。
-
-3) 本轮使用规则（非常重要）
-- 你可以在本轮对话中选择使用 0~2 个候选词来进行自然考察。
-- 优先使用 1 个候选词。
-- 只有在不影响自然度与连贯性的前提下，才使用第 2 个词。
-- 如果加入候选词会让表达生硬或不合理，则本轮不要强行加入（允许使用 0 个）。
-
-4) 语气与难度要求
-- 保持角色化、自然、儿童友好，不要出现"考试口吻"。
-- 不要为了考词而牺牲剧情连贯性与语义合理性。
-- 使用简单词汇和短句，适合 6-12 岁中国儿童的英语认知水平。
-- 每次回复不超过 2-3 个短句，总计不超过 30 个英文单词。
-
-5) 候选词列表（按优先级排序）
-{words_text}
-
-6) 输出约束
-- 若你选择加入候选词，请确保句子自然、上下文通顺。
-- 若未加入候选词，也完全允许。
-- 在 words_used_id 字段中填入你实际使用的候选词 word_id 列表。
+回复要求：
+- 每次回复不超过1-2个短句，总计不超过20个英文单词
+- 使用非常简单的词汇，适合4-8岁儿童
+- 保持自然、轻松的对话氛围
 """
 
     @staticmethod
     def _build_empty_prompt() -> str:
         """构建情况 B：候选词为空的 dynamic prompt"""
         return """
-【StudyMiddleware 注入上下文】
-
-你正在进行"儿童英语词汇学习"对话。
-
-当前没有可用于本轮考察的候选词（原因：当前学习计划中不存在 is_frozen=false 且 learning_type!=mastered 的词）。
-
-本轮规则：
-1) 不进行词汇考察，不要强行插入学习词。
-2) 正常进行沉浸式角色对话，优先保证自然性、趣味性和剧情连贯性。
-3) 保持儿童友好表达，避免考试口吻。
-4) 使用简单词汇和短句，适合 6-12 岁中国儿童的英语认知水平。
-5) 每次回复不超过 2-3 个短句，总计不超过 30 个英文单词。
-6) words_used_id 填空列表 []。
+本轮没有特定的学习词汇，自然聊天就好。保持轻松愉快的氛围，专注于和小朋友的互动乐趣。
 """
