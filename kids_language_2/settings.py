@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     # 本项目应用
     "user_system.apps.UserSystemConfig",
     "agent_system.apps.AgentSystemConfig",
+    "agent_system_v2.apps.AgentSystemV2Config",
 ]
 
 MIDDLEWARE = [
@@ -92,17 +93,31 @@ WSGI_APPLICATION = "kids_language_2.wsgi.application"
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
 DATABASES = {
+    # 新数据库：user_system + agent_system_v2 + Django内置应用
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DB_NAME", "kids_language_db"),
+        "NAME": os.getenv("DB_NAME", "kid_language_4"),
         "USER": os.getenv("DB_USER", "postgres"),
         "PASSWORD": os.getenv("DB_PASSWORD", "password"),
         "HOST": os.getenv("DB_HOST", "localhost"),
         "PORT": os.getenv("DB_PORT", "5432"),
-        "ATOMIC_REQUESTS": True,  # 使用事务
-        "CONN_MAX_AGE": 600,  # 连接池持续时间
-    }
+        "ATOMIC_REQUESTS": True,
+        "CONN_MAX_AGE": 600,
+    },
+    # 旧数据库：agent_system（保持不动）
+    # 注意：不设置 ATOMIC_REQUESTS，避免每个 HTTP 请求都尝试连接此数据库
+    "legacy": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.getenv("DB_NAME_LEGACY", "kid_language_3"),
+        "USER": os.getenv("DB_USER", "postgres"),
+        "PASSWORD": os.getenv("DB_PASSWORD", "password"),
+        "HOST": os.getenv("DB_HOST", "localhost"),
+        "PORT": os.getenv("DB_PORT", "5432"),
+        "CONN_MAX_AGE": 600,
+    },
 }
+
+DATABASE_ROUTERS = ["kids_language_2.db_router.DatabaseRouter"]
 
 
 # Password validation

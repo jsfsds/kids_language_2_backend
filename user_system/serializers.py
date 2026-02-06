@@ -61,7 +61,7 @@ class DictionarySerializer(serializers.ModelSerializer):
     """词典序列化器"""
     class Meta:
         model = Dictionary
-        fields = ['id', 'dict_name', 'dict_num', 'cover_url', 'description', 'island_num']
+        fields = ['id', 'dict_name', 'dict_num', 'cover_url', 'description', 'chapter_num']
 
 
 class WordMeaningSerializer(serializers.Serializer):
@@ -91,12 +91,11 @@ class OngoingPlanMeaningSerializer(serializers.Serializer):
     """学习计划单词释义序列化器"""
     part_of_speech = serializers.CharField()
     chinese_translation = serializers.CharField()
-    is_learned = serializers.BooleanField()
-    is_reviewed = serializers.BooleanField()
+    learned_type = serializers.CharField()  # 原 is_learned / is_reviewed → learned_type
+    is_frozen = serializers.BooleanField()  # 新增
 
 
 class StudyPlanProgressSerializer(serializers.Serializer):
     """学习计划进度序列化器"""
     word = serializers.CharField()
     meanings = OngoingPlanMeaningSerializer(many=True)
-

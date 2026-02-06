@@ -28,7 +28,7 @@ class User(AbstractUser):
     """用户表 - 继承 AbstractUser"""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     device_id = models.CharField(max_length=100, unique=True, db_index=True, null=True, blank=True)
-    island_type = models.CharField(max_length=20, db_index=True, blank=True, null=True)
+    chapter_type = models.CharField(max_length=20, db_index=True, blank=True, null=True)  # 原 island_type → chapter_type
     device_battery = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     
@@ -41,7 +41,7 @@ class User(AbstractUser):
         db_table = 'user'
         indexes = [
             models.Index(fields=['device_id']),
-            models.Index(fields=['island_type']),
+            models.Index(fields=['chapter_type']),
         ]
         verbose_name = '用户'
         verbose_name_plural = '用户'
@@ -57,7 +57,7 @@ class Dictionary(models.Model):
     dict_num = models.IntegerField(default=0)
     cover_url = models.CharField(max_length=500, blank=True, null=True)
     description = models.TextField(blank=True, null=True)
-    island_num = models.IntegerField(default=0)
+    chapter_num = models.IntegerField(default=0)  # 原 island_num → chapter_num
     updated_time = models.DateTimeField(auto_now=True)
     created_time = models.DateTimeField(auto_now_add=True)
     
@@ -134,35 +134,35 @@ class DictWordMeaning(models.Model):
         return f"{self.dictionary.dict_name} - {self.word.words}"
 
 
-class DictIsland(models.Model):
-    """词典关卡表 - 定义词典中每个关卡包含哪些单词"""
+class DictChapter(models.Model):
+    """词典章节表 - 定义词典中每个章节包含哪些单词（原 DictIsland → DictChapter）"""
     id = models.BigAutoField(primary_key=True)
-    dictionary = models.ForeignKey(Dictionary, on_delete=models.CASCADE, related_name='islands')
-    dict_word_meaning = models.ForeignKey(DictWordMeaning, on_delete=models.CASCADE, related_name='island_entries')
-    island_inner_id = models.IntegerField(db_index=True)
+    dictionary = models.ForeignKey(Dictionary, on_delete=models.CASCADE, related_name='chapters')
+    dict_word_meaning = models.ForeignKey(DictWordMeaning, on_delete=models.CASCADE, related_name='chapter_entries')
+    chapter_inner_id = models.IntegerField(db_index=True)  # 原 island_inner_id
     created_time = models.DateTimeField(auto_now_add=True)
     
     class Meta:
-        db_table = 'dict_island'
+        db_table = 'dict_chapter'
         indexes = [
             models.Index(fields=['dictionary']),
             models.Index(fields=['dict_word_meaning']),
-            models.Index(fields=['island_inner_id']),
-            models.Index(fields=['dictionary', 'island_inner_id']),
+            models.Index(fields=['chapter_inner_id']),
+            models.Index(fields=['dictionary', 'chapter_inner_id']),
         ]
-        verbose_name = '词典关卡'
-        verbose_name_plural = '词典关卡'
+        verbose_name = '词典章节'
+        verbose_name_plural = '词典章节'
     
     def __str__(self):
-        return f"{self.dictionary.dict_name} - 关卡{self.island_inner_id}"
+        return f"{self.dictionary.dict_name} - 章节{self.chapter_inner_id}"
 
 
 class UserStudyPlan(models.Model):
-    """用户学习计划 - 每个岛屿一条记录"""
+    """用户学习计划 - 每个章节一条记录"""
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='study_plans')
     dictionary = models.ForeignKey(Dictionary, on_delete=models.CASCADE)
-    island_inner_id = models.IntegerField(db_index=True, default=1)  # 岛屿序号 (1, 2, 3...)
+    chapter_inner_id = models.IntegerField(db_index=True, default=1)  # 章节序号 (1, 2, 3...)  原 island_inner_id
     is_activated = models.BooleanField(default=False, db_index=True)
     is_locked = models.BooleanField(default=True)
     learned_percentage = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
@@ -171,11 +171,11 @@ class UserStudyPlan(models.Model):
     
     class Meta:
         db_table = 'user_study_plan'
-        unique_together = ['user', 'dictionary', 'island_inner_id']  # 用户+字典+岛屿 唯一
+        unique_together = ['user', 'dictionary', 'chapter_inner_id']
         indexes = [
             models.Index(fields=['user']),
             models.Index(fields=['dictionary']),
-            models.Index(fields=['island_inner_id']),
+            models.Index(fields=['chapter_inner_id']),
             models.Index(fields=['is_activated']),
             models.Index(fields=['is_locked']),
             models.Index(fields=['user', 'dictionary']),
@@ -184,23 +184,30 @@ class UserStudyPlan(models.Model):
         verbose_name_plural = '用户学习计划'
     
     def __str__(self):
-        return f"{self.user.username} - {self.dictionary.dict_name} - 岛屿{self.island_inner_id}"
+        return f"{self.user.username} - {self.dictionary.dict_name} - 章节{self.chapter_inner_id}"
 
 
 class UserOngoingPlan(models.Model):
     """用户当前学习计划详情(AI工作表)"""
+    
+    LEARNED_TYPE_CHOICES = [
+        ('not_started', '未开始'),
+        ('learning', '学习中'),
+        ('review_due', '待复习'),
+        ('mastered', '已掌握'),
+    ]
+    
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='ongoing_words')
     plan = models.ForeignKey(UserStudyPlan, on_delete=models.CASCADE, related_name='words')
-    dict_island = models.ForeignKey('DictIsland', on_delete=models.SET_NULL, null=True, blank=True, related_name='ongoing_words')
+    dict_chapter = models.ForeignKey('DictChapter', on_delete=models.SET_NULL, null=True, blank=True, related_name='ongoing_words')  # 原 dict_island → dict_chapter
     words = models.CharField(max_length=100, db_index=True)
     part_of_speech = models.CharField(max_length=20)
     chinese_translation = models.TextField()
-    is_learned = models.BooleanField(default=False, db_index=True)
-    learned_time = models.DateTimeField(blank=True, null=True)
-    is_reviewed = models.BooleanField(default=False, db_index=True)
-    reviewed_typed = models.SmallIntegerField(default=0)
-    reviewed_time = models.DateTimeField(blank=True, null=True)
+    learned_type = models.CharField(
+        max_length=20, choices=LEARNED_TYPE_CHOICES, default='not_started', db_index=True
+    )  # 新增：替代原 is_learned / is_reviewed
+    is_frozen = models.BooleanField(default=False, db_index=True)  # 新增
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -209,9 +216,9 @@ class UserOngoingPlan(models.Model):
         indexes = [
             models.Index(fields=['user']),
             models.Index(fields=['plan']),
-            models.Index(fields=['dict_island']),
-            models.Index(fields=['is_learned']),
-            models.Index(fields=['is_reviewed']),
+            models.Index(fields=['dict_chapter']),
+            models.Index(fields=['learned_type']),
+            models.Index(fields=['is_frozen']),
             models.Index(fields=['words']),
         ]
         verbose_name = '用户学习计划详情'
