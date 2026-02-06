@@ -104,7 +104,7 @@ def invoke_naming_agent(chapter_type: str, object_name: str) -> NamingAgentRespo
     logger.info(f"调用命名子Agent: chapter_type={chapter_type}, object_name={object_name}")
 
     # 使用 glm-4.7 模型
-    model = get_zhipu_model(model_name="glm-4.7", temperature=0.7, streaming=False)
+    model = get_zhipu_model(model_name="glm-4.7-flash", temperature=0.7, streaming=False)
 
     # 绑定结构化输出
     structured_model = model.with_structured_output(NamingAgentResponse)

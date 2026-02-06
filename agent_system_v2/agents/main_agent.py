@@ -116,8 +116,8 @@ def get_main_agent():
     logger.info("正在构建主 Agent...")
 
     # 主模型：Minimax-M2.1（支持流式）
-    main_model = get_minimax_model(
-        model_name="Minimax-M2.1",
+    main_model = get_zhipu_model(
+        model_name="glm-4.7-flash",
         temperature=0.7,
         streaming=True,
     )
@@ -146,7 +146,7 @@ def get_main_agent():
             # ChildrenInfoMiddleware(),             # 5. 占位，暂不启用
             SummarizationMiddleware(                # 6. 上下文摘要
                 model=summarization_model,
-                trigger=("messages", 10),
+                trigger=("messages", 8),
                 keep=("tokens", 5000),
             ),
             AfterGuardrailsMiddleware(),           # 7. 输出校验 (glm-4-flash)
@@ -190,7 +190,7 @@ def stream_agent_response(
 
     # 配置 thread_id 用于 checkpointer
     config = {
-        "configurable": {"thread_id": str(conversation_id)},
+        "configurable": {"thread_id": f"thread_{conversation_id}"},
     }
 
     # 构建输入消息
