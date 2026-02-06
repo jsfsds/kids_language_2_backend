@@ -44,7 +44,10 @@ class AgentSystemV2Config(AppConfig):
 
         try:
             from .mqtt_client import mqtt_client_v2
-            from .mqtt_handlers import handle_device_agent_type
+            from .mqtt_handlers import (
+                handle_device_agent_type,
+                handle_object_detected_v2,
+            )
 
             # 连接 MQTT Broker
             try:
@@ -66,8 +69,18 @@ class AgentSystemV2Config(AppConfig):
                 callback=handle_device_agent_type,
             )
 
+            # 订阅 device/object_detected_v2 主题（物体识别触发对话）
+            mqtt_client_v2.subscribe(
+                topic="device/object_detected_v2",
+                qos=1,
+                callback=handle_object_detected_v2,
+            )
+
             _initialized = True
-            logger.info("Agent System V2 应用已初始化，MQTT 主题订阅完成")
+            logger.info(
+                "Agent System V2 应用已初始化，MQTT 主题订阅完成 "
+                "(device/agent_type, device/object_detected_v2)"
+            )
 
         except Exception as e:
             logger.error(f"初始化 Agent System V2 应用时出错: {e}")

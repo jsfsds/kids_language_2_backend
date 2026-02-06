@@ -13,9 +13,9 @@ from .models import (
 @admin.register(Conversation)
 class ConversationAdmin(admin.ModelAdmin):
     """对话会话管理（v2）"""
-    list_display = ['user', 'device_id', 'object_name', 'object_identification', 'island_type', 'is_active', 'meet_count', 'created_at', 'updated_at']
-    list_filter = ['is_active', 'island_type', 'created_at']
-    search_fields = ['user__username', 'device_id', 'object_name', 'object_identification']
+    list_display = ['user', 'device_id', 'object_name', 'object_identification', 'object_identification_english', 'object_persona', 'chapter_type', 'is_active', 'meet_count', 'created_at', 'updated_at']
+    list_filter = ['is_active', 'chapter_type', 'created_at']
+    search_fields = ['user__username', 'device_id', 'object_name', 'object_identification', 'object_identification_english']
     readonly_fields = ['id', 'created_at', 'updated_at']
 
 
@@ -46,9 +46,9 @@ class MessageAdmin(admin.ModelAdmin):
 @admin.register(PresetObjectIdentification)
 class PresetObjectIdentificationAdmin(admin.ModelAdmin):
     """预设物体身份管理（v2）"""
-    list_display = ['island_type', 'object_name', 'object_name_english', 'object_identification', 'description_preview']
-    list_filter = ['island_type']
-    search_fields = ['island_type', 'object_name', 'object_name_english', 'object_identification', 'description']
+    list_display = ['chapter_type', 'object_name', 'object_identification_english', 'object_identification', 'description_preview']
+    list_filter = ['chapter_type']
+    search_fields = ['chapter_type', 'object_name', 'object_identification_english', 'object_identification', 'description']
 
     def description_preview(self, obj):
         if obj.description:

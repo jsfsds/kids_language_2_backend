@@ -10,5 +10,5 @@
 
 如果使用MINIMAX API，我也定义好MINIMAX_BASE_URL和MINIMAX_API_KEY了
 
-质谱模型可以用：glm-4.7 / glm-4.7-flash
+质谱模型可以用：glm-4.7 / glm-4.7-flash / glm-4-flash
 MINIMAX模型可以用：Minimax-M2.1

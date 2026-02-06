@@ -5,7 +5,8 @@ agent_system_v2 应用的 Models
 变更说明（相对 agent_system）：
 - Conversation: 删除 conversation_summary，新增 meet_count / updated_at
 - Message: words_used → words_used_id，新增 meet_count
-- PresetObjectIdentification: 新增 object_name_english / description_english
+- PresetObjectIdentification: island_type → chapter_type, object_name_english → object_identification_english
+- Conversation: 新增 object_description / object_identification_english / description_english
 - AgentSystemPrompt: island_type → chapter_name
 - 删除 LongTermMemory（旧）
 - 新增 LongtermMemory（全新结构）
@@ -25,8 +26,12 @@ class Conversation(models.Model):
     device_id = models.CharField(max_length=100, db_index=True)
     object_name = models.CharField(max_length=100, db_index=True)
     object_identification = models.CharField(max_length=100, blank=True, null=True)
+    object_description = models.TextField(blank=True, null=True)  # 新增：物体描述
+    object_identification_english = models.CharField(max_length=100, blank=True, null=True)  # 新增：物体身份英文
+    description_english = models.TextField(blank=True, null=True)  # 新增：描述英文
+    object_persona = models.IntegerField(blank=True, null=True)  # 新增：物体人格ID
     # conversation_summary 已删除
-    island_type = models.CharField(max_length=20, db_index=True)
+    chapter_type = models.CharField(max_length=20, db_index=True)  # 原 island_type → chapter_type
     is_active = models.BooleanField(default=True, db_index=True)
     meet_count = models.BigIntegerField(default=0)  # 新增
     created_at = models.DateTimeField(auto_now_add=True)
@@ -39,7 +44,7 @@ class Conversation(models.Model):
             models.Index(fields=['device_id'], name='v2_conv_device_idx'),
             models.Index(fields=['object_name'], name='v2_conv_objname_idx'),
             models.Index(fields=['is_active'], name='v2_conv_active_idx'),
-            models.Index(fields=['island_type'], name='v2_conv_island_idx'),
+            models.Index(fields=['chapter_type'], name='v2_conv_chapter_idx'),
         ]
         verbose_name = '对话会话'
         verbose_name_plural = '对话会话'
@@ -104,25 +109,25 @@ class Message(models.Model):
 class PresetObjectIdentification(models.Model):
     """预设物体身份映射表（v2）"""
     id = models.BigAutoField(primary_key=True)
-    island_type = models.CharField(max_length=20, db_index=True)
+    chapter_type = models.CharField(max_length=20, db_index=True)  # 原 island_type → chapter_type
     object_name = models.CharField(max_length=100, db_index=True)
     object_identification = models.CharField(max_length=100)
     description = models.TextField(blank=True, null=True)
-    object_name_english = models.CharField(max_length=100, blank=True, null=True)  # 新增
-    description_english = models.TextField(blank=True, null=True)  # 新增
+    object_identification_english = models.CharField(max_length=100, blank=True, null=True)  # 原 object_name_english → object_identification_english
+    description_english = models.TextField(blank=True, null=True)
 
     class Meta:
         db_table = 'preset_object_identification'
-        unique_together = ['island_type', 'object_name']
+        unique_together = ['chapter_type', 'object_name']
         indexes = [
-            models.Index(fields=['island_type'], name='v2_preset_island_idx'),
+            models.Index(fields=['chapter_type'], name='v2_preset_chapter_idx'),
             models.Index(fields=['object_name'], name='v2_preset_objname_idx'),
         ]
         verbose_name = '预设物体身份'
         verbose_name_plural = '预设物体身份'
 
     def __str__(self):
-        return f"{self.island_type} - {self.object_name} -> {self.object_identification}"
+        return f"{self.chapter_type} - {self.object_name} -> {self.object_identification}"
 
 
 class AgentSystemPrompt(models.Model):
