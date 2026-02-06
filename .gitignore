@@ -135,6 +135,9 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+.agents
+.claude
+.cursor
 
 # Spyder project settings
 .spyderproject

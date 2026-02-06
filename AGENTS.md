@@ -1,36 +1,38 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-- `kids_language_2/` holds Django project settings, URLs, and WSGI/ASGI entrypoints.
-- `agent_system/` and `user_system/` are Django apps; business logic lives in `views.py`, `models.py`, `serializers.py`, and `mqtt_*.py`.
-- `agent_system/agents/` contains LangChain-based agent implementations.
-- `*/migrations/` tracks schema changes; keep migrations small and focused.
-- `.docs/APIdoc/` stores API documentation that should be updated with endpoint changes.
-- `manage.py` is the main CLI entrypoint; `requirements.txt` lists dependencies.
+- `kids_language_2/` contains Django project settings, URL routing, and WSGI/ASGI entrypoints.
+- `agent_system/` and `user_system/` are the main apps; keep business logic in `views.py`, `models.py`, `serializers.py`, and `mqtt_*.py` modules.
+- `agent_system/agents/` stores LangChain-based agent implementations.
+- `agent_system_v2/` is a secondary app area; treat changes here as isolated and document impact clearly.
+- `*/migrations/` tracks schema history; keep migrations small and focused.
+- `.docs/APIdoc/` holds API references (`agent_API.md`, `user_API.md`) and must be updated when endpoints change.
 
 ## Build, Test, and Development Commands
-- `python -m venv venv` then `venv\Scripts\activate` to create and activate a local venv (Windows).
-- `pip install -r requirements.txt` to install dependencies.
-- `python manage.py migrate` to apply database migrations.
-- `python manage.py runserver` to run the dev server at `http://localhost:8000`.
-- `gunicorn -c kids_language_2/gunicorn_config.py kids_language_2.wsgi:application` for production-style runs.
+- `python -m venv .venv` then `.venv\\Scripts\\activate` to create/activate the local environment (Windows).
+- `pip install -r requirements.txt` installs dependencies.
+- `python manage.py migrate` applies database migrations.
+- `python manage.py runserver` starts local development at `http://localhost:8000`.
+- `python manage.py test` runs Django test suites (`agent_system/tests.py`, `user_system/tests.py`).
+- `gunicorn -c kids_language_2/gunicorn_config.py kids_language_2.wsgi:application` runs a production-style server.
 
 ## Coding Style & Naming Conventions
-- Use 4-space indentation, snake_case for Python functions/variables, and CamelCase for classes.
-- Follow Django conventions for app layout and settings organization.
-- Format with `black .` and lint with `flake8 .` before committing.
-- Keep secrets in `.env`; update `.env.example` when introducing new variables.
+- Use 4-space indentation and follow PEP 8.
+- Use `snake_case` for functions/variables and `CamelCase` for classes/models.
+- Follow Django conventions for app layout and settings.
+- Run `black .` and `flake8 .` before committing.
 
 ## Testing Guidelines
-- Tests live in `agent_system/tests.py` and `user_system/tests.py` using Django `TestCase`.
-- Run the full suite with `python manage.py test`.
-- Add or update tests when changing API behavior or data models.
+- Use Django `TestCase` and place tests in each app¡¯s `tests.py`.
+- Add or update tests whenever API behavior, model fields, serializers, or MQTT handlers change.
+- Prefer explicit test names like `test_create_profile_returns_201`.
 
 ## Commit & Pull Request Guidelines
-- Keep commit messages short and lowercase; recent history uses simple phrases like `update agent` or version tags like `alpha v0.1.0`.
-- Pull requests should include a brief summary, steps to verify, and notes on migrations or `.env` changes.
-- If API behavior changes, update `.docs/APIdoc/` and mention it in the PR.
+- Keep commit messages short and lowercase, matching existing history (for example: `update agent`, `updated docs`, `alpha v0.1.0`).
+- Keep PRs focused; include a summary, verification steps, and notes on migrations or `.env` changes.
+- If API behavior changes, update `.docs/APIdoc/` and call it out in the PR description.
 
 ## Security & Configuration Tips
-- Do not commit `.env` or API keys; use `.env.example` for placeholders.
-- Required services: PostgreSQL, EMQX (MQTT), and external LLM providers configured via environment variables.
+- Never commit `.env`, secrets, or provider keys.
+- Add new environment variables to `.env.example` with safe placeholders.
+- Core external dependencies include PostgreSQL, EMQX (MQTT), and configured LLM providers.
